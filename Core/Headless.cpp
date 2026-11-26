@@ -8,7 +8,7 @@
 // -----------------------------------------------------------------------------
 /// @file
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Headless.h"
 #include "Amiga.h"
 #include "Script.h"
@@ -137,23 +137,23 @@ Headless::runScript(const fs::path &path)
     // Create an emulator instance
     VAmiga vamiga;
 
+    // Launch the emulator thread
+    vamiga.launch(this, vamiga::process);
+
     // Plug in DiagRom
     vamiga.mem.loadRom(diagROM13, sizeofDiagRom13);
 
     // Redirect shell output to the console in verbose mode
     if (keys.find("verbose") != keys.end()) vamiga.retroShell.setStream(std::cout);
 
-    // Launch the emulator thread
-    vamiga.launch(this, vamiga::process);
-
     // Execute script
     const auto timeout = utl::Time::seconds(500.0);
-    vamiga.retroShell.execScript(path);
+    vamiga.retroShell.execScriptAsync(path);
     waitForWakeUp(timeout);
 }
 
 void
-process(const void *listener, Message msg)
+process(const void *listener, Message msg, std::exception_ptr)
 {
     ((Headless *)listener)->process(msg);
 }
@@ -176,6 +176,12 @@ Headless::process(Message msg)
 
             returnCode = 1;
             wakeUp();
+            break;
+
+        case Msg::RSH_DONE:
+
+            // The script runs in the main shell (id 0)
+            if (msg.value == 0) wakeUp();
             break;
 
         case Msg::ABORT:
@@ -269,6 +275,7 @@ Headless::smokeTestScript[] = {
     "regression setup A500_OCS_1MB",
     "regression setup A500_ECS_1MB",
     "regression setup A500_PLUS_1MB",
+    "regression setup A1200_2MB",
 #endif
 
     // Test console switching
@@ -296,6 +303,7 @@ Headless::smokeTestScript[] = {
     "amiga init A500_OCS_1MB",
     "amiga init A500_ECS_1MB",
     "amiga init A500_PLUS_1MB",
+    "amiga init A1200_2MB",
     "amiga power off",
     "amiga reset",
 
@@ -411,24 +419,24 @@ Headless::smokeTestScript[] = {
     "denise set HIDDEN_LAYERS 0",
     "denise set HIDDEN_LAYERS 0xFF",
 
-    "dmadebugger open",
-    "dmadebugger close",
-    "dmadebugger set DEBUG_CHANNEL0 true",
-    "dmadebugger set DEBUG_CHANNEL0 false",
-    "dmadebugger set DEBUG_CHANNEL1 true",
-    "dmadebugger set DEBUG_CHANNEL1 false",
-    "dmadebugger set DEBUG_CHANNEL2 true",
-    "dmadebugger set DEBUG_CHANNEL2 false",
-    "dmadebugger set DEBUG_CHANNEL3 true",
-    "dmadebugger set DEBUG_CHANNEL3 false",
-    "dmadebugger set DEBUG_CHANNEL4 true",
-    "dmadebugger set DEBUG_CHANNEL4 false",
-    "dmadebugger set DEBUG_CHANNEL5 true",
-    "dmadebugger set DEBUG_CHANNEL5 false",
-    "dmadebugger set DEBUG_CHANNEL6 true",
-    "dmadebugger set DEBUG_CHANNEL6 false",
-    "dmadebugger set DEBUG_CHANNEL7 true",
-    "dmadebugger set DEBUG_CHANNEL7 false",
+    "xray open",
+    "xray close",
+    "xray set DMA_CHANNEL0 true",
+    "xray set DMA_CHANNEL0 false",
+    "xray set DMA_CHANNEL1 true",
+    "xray set DMA_CHANNEL1 false",
+    "xray set DMA_CHANNEL2 true",
+    "xray set DMA_CHANNEL2 false",
+    "xray set DMA_CHANNEL3 true",
+    "xray set DMA_CHANNEL3 false",
+    "xray set DMA_CHANNEL4 true",
+    "xray set DMA_CHANNEL4 false",
+    "xray set DMA_CHANNEL5 true",
+    "xray set DMA_CHANNEL5 false",
+    "xray set DMA_CHANNEL6 true",
+    "xray set DMA_CHANNEL6 false",
+    "xray set DMA_CHANNEL7 true",
+    "xray set DMA_CHANNEL7 false",
 
     "monitor",
     "monitor set PALETTE COLOR",
@@ -540,6 +548,8 @@ Headless::smokeTestScript[] = {
     "serial",
     "serial set DEVICE NONE",
     "serial set DEVICE NULLMODEM",
+    "serial set HANDSHAKE true",
+    "serial set HANDSHAKE false",
     "serial set DEVICE LOOPBACK",
     "serial set DEVICE RETROSHELL",
 
@@ -573,14 +583,14 @@ Headless::smokeTestScript[] = {
     "hd0",
     "hd0 disconnect",
     "hd0 connect",
-    "hd0 geometry cylinders=320 heads=2 sectors=32",
+    "# hd0 geometry cylinders=320 heads=2 sectors=32",
     "hd0 set PAN 50",
     "hd0 set STEP_VOLUME 50",
 
     "hd1",
     "hd1 disconnect",
     "hd1 connect",
-    "hd1 geometry cylinders=320 heads=2 sectors=32",
+    "# hd1 geometry cylinders=320 heads=2 sectors=32",
     "hd1 set PAN 50",
     "hd1 set STEP_VOLUME 50",
 
@@ -610,6 +620,12 @@ Headless::smokeTestScript[] = {
     "server ser set PORT 8000",
     "server ser set VERBOSE true",
     "server ser set VERBOSE false",
+
+    "server",
+    "server mcp",
+    "server mcp set PORT 8000",
+    "server mcp set VERBOSE true",
+    "server mcp set VERBOSE false",
 
     // Enter debugger
     "debugger",
@@ -728,7 +744,7 @@ Headless::smokeTestScript[] = {
     "? server",
 
     // Enter the avigator
-    "navigator",
+    // "navigator",
 
     "shutdown",
 

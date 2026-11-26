@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "CoreObject.h"
 #include <format>
 #include <iostream>
@@ -15,7 +15,7 @@
 namespace vamiga {
 
 string
-CoreObject::prefix(LogLevel level, const std::source_location &loc) const
+CoreObject::prefix(long level, const std::source_location &loc) const
 {
     const isize verbosity = 2;
 

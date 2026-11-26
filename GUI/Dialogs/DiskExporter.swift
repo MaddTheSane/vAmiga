@@ -438,7 +438,6 @@ class DiskExporter: DialogController {
             }
             
             hdn!.setFlag(.MODIFIED, value: false)
-            mm.noteNewRecentlyExportedHdrURL(url, hd: hdn!.traits.nr)
             
             hide()
             
@@ -457,7 +456,7 @@ extension DiskExporter: NSFilePromiseProviderDelegate {
    
     func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
         
-        var name = "Untitled" // vol?.name ?? "Untitled"
+        var name = vol?.name ?? "Untitled"
 
         switch formatPopup.selectedTag() {
             

@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "DiskController.h"
 #include "Amiga.h"
 #include "Agnus.h"
@@ -182,7 +182,7 @@ DiskController::setState(DriveDmaState newState)
 void
 DiskController::setState(DriveDmaState oldState, DriveDmaState newState)
 {
-    logdebug(DSK_DEBUG, "%s -> %s\n",
+    logmsg(LOG_DSK, "%s -> %s\n",
           DriveStateEnum::key(oldState), DriveStateEnum::key(newState));
     
     state = newState;
@@ -311,7 +311,7 @@ DiskController::readBit(bool bit)
         syncCycle = agnus.clock;
 
         // Trigger a word SYNC interrupt
-        logdebug(DSK_DEBUG, "SYNC IRQ (dsklen = %d)\n", dsklen);
+        logmsg(LOG_DSK, "SYNC IRQ (dsklen = %d)\n", dsklen);
         paula.raiseIrq(IrqSource::DSKSYN);
 
         // Enable DMA if the controller was waiting for it
@@ -391,7 +391,7 @@ DiskController::performDMARead(FloppyDrive *drive, u32 remaining)
         u16 word = readFifo16();
         
         // Write word into memory
-        if constexpr (debug::DSK_CHECKSUM) {
+        if CONSTEXPR (DSK_CHECKSUM) {
 
             checkcnt++;
             check1 = Hashable::fnvIt32(check1, word);
@@ -405,7 +405,7 @@ DiskController::performDMARead(FloppyDrive *drive, u32 remaining)
             paula.raiseIrq(IrqSource::DSKBLK);
             setState(DriveDmaState::OFF);
             
-            loginfo(DSK_CHECKSUM,
+            if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG,
                   "read: cnt = %llu check1 = %x check2 = %x\n", checkcnt, check1, check2);
             
             return;
@@ -431,14 +431,14 @@ DiskController::performDMAWrite(FloppyDrive *drive, u32 remaining)
     do {
 
         // Read next word from memory
-        if constexpr (debug::DSK_CHECKSUM) {
+        if CONSTEXPR (DSK_CHECKSUM) {
 
             checkcnt++;
             check2 = Hashable::fnvIt32(check2, agnus.dskpt & agnus.ptrMask);
         }
         u16 word = agnus.doDiskDmaRead();
         
-        if constexpr (debug::DSK_CHECKSUM) {
+        if CONSTEXPR (DSK_CHECKSUM) {
 
             check1 = Hashable::fnvIt32(check1, word);
         }
@@ -472,8 +472,10 @@ DiskController::performDMAWrite(FloppyDrive *drive, u32 remaining)
             }
             setState(DriveDmaState::OFF);
             
-            loginfo(DSK_CHECKSUM, "write: cnt = %llu ", checkcnt);
-            loginfo(DSK_CHECKSUM, "check1 = %x check2 = %x\n", check1, check2);
+            if CONSTEXPR (DSK_CHECKSUM) {
+                logmsg(LOG_DEBUG, "write: cnt = %llu ", checkcnt);
+                logmsg(LOG_DEBUG, "check1 = %x check2 = %x\n", check1, check2);
+            }
 
             return;
         }
@@ -521,7 +523,7 @@ DiskController::performTurboDMA(FloppyDrive *drive)
     // Trigger disk interrupt with some delay
     Cycle delay = 512;
 
-    if constexpr (debug::MIMIC_UAE)
+    if CONSTEXPR (MIMIC_UAE)
         delay = 2 * PAL::HPOS_CNT - agnus.pos.h + 30;
 
     paula.scheduleIrqRel(IrqSource::DSKBLK, DMA_CYCLES(delay));
@@ -538,7 +540,7 @@ DiskController::performTurboRead(FloppyDrive *drive)
         u16 word = drive->read16AndRotate();
         
         // Write word into memory
-        if constexpr (debug::DSK_CHECKSUM) {
+        if CONSTEXPR (DSK_CHECKSUM) {
 
             checkcnt++;
             check1 = Hashable::fnvIt32(check1, word);
@@ -548,14 +550,17 @@ DiskController::performTurboRead(FloppyDrive *drive)
         agnus.dskpt += 2;
     }
     
-    loginfo(DSK_CHECKSUM, "Turbo read %s: cyl: %ld side: %ld offset: %ld ",
-          drive->objectName(),
-          drive->head.cylinder,
-          drive->head.head,
-          drive->head.offset);
-    
-    loginfo(DSK_CHECKSUM, "checkcnt = %llu check1 = %x check2 = %x\n",
-          checkcnt, check1, check2);
+    if CONSTEXPR (DSK_CHECKSUM) {
+
+        logmsg(LOG_DEBUG, "Turbo read %s: cyl: %td side: %td offset: %td ",
+              drive->objectName(),
+              drive->head.cylinder,
+              drive->head.head,
+              drive->head.offset);
+
+        logmsg(LOG_DEBUG, "checkcnt = %llu check1 = %x check2 = %x\n",
+              checkcnt, check1, check2);
+    }
 }
 
 void
@@ -566,7 +571,7 @@ DiskController::performTurboWrite(FloppyDrive *drive)
         // Read word from memory
         u16 word = mem.peek16 <Accessor::AGNUS> (agnus.dskpt);
         
-        if constexpr (debug::DSK_CHECKSUM) {
+        if CONSTEXPR (DSK_CHECKSUM) {
 
             checkcnt++;
             check1 = Hashable::fnvIt32(check1, word);
@@ -579,7 +584,7 @@ DiskController::performTurboWrite(FloppyDrive *drive)
         drive->write16AndRotate(word);
     }
     
-    loginfo(DSK_CHECKSUM,
+    if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG,
           "Turbo write %s: checkcnt = %llu check1 = %x check2 = %x\n",
           drive->objectName(), checkcnt, check1, check2);
 }

@@ -94,14 +94,27 @@ extension MyController: NSMenuItemValidation {
             validateURLlist(MediaManager.attachedHardDrives, image: smallHdr)
             return true
             
-        case #selector(MyController.exportRecentHdrDummyAction(_:)):
-            let empty = mm.getRecentlyExportedHdrURL(0, hd: item.tag) == nil
-            return hdn.info.hasDisk && !empty
+        case #selector(MyController.storageHdrDummyAction(_:)):
+            // Everything below the separator is about the file (see below)
+            item.submenu?.items.forEach {
+                if $0.isSeparatorItem { $0.isHidden = hdn.url == nil }
+            }
+            return hdn.info.hasDisk
             
-        case #selector(MyController.exportRecentHdrAction(_:)):
-            let urls = mm.getRecentlyExportedHdrURLs(hd: item.tag >> 16)
-            validateURLlist(urls, image: smallHdr)
-            return true
+        case #selector(MyController.storageMemoryAction(_:)):
+            item.state = hdn.url == nil ? .on : .off
+            return hdn.info.hasDisk
+            
+        case #selector(MyController.storageFileAction(_:)):
+            // A drive names its own file. One without a file is offered a new one.
+            item.title = hdn.url?.lastPathComponent ?? "Image File..."
+            item.image = hdn.url == nil ? nil : smallHdr
+            item.state = hdn.url == nil ? .off : .on
+            return hdn.info.hasDisk
+            
+        case #selector(MyController.persistHdrAction(_:)):
+            item.isHidden = hdn.url == nil
+            return hdn.info.dirty
             
         case #selector(MyController.writeProtectHdrAction(_:)):
             item.state = hdn.info.hasProtectedDisk ? .on : .off
@@ -110,6 +123,11 @@ extension MyController: NSMenuItemValidation {
         case #selector(MyController.bootableHdrAction(_:)):
             item.state = hdn.getFlag(.BOOTABLE) ? .on : .off
             return hdn.info.hasDisk
+
+        case #selector(MyController.writeThroughHdrAction(_:)):
+            item.isHidden = hdn.url == nil
+            item.state = config.hdnWriteThrough(item.tag) != .NEVER ? .on : .off
+            return hdn.url != nil
             
         default:
             return item.isEnabled
@@ -167,9 +185,6 @@ extension MyController: NSMenuItemValidation {
         // Apply new settings
         config.applyUserDefaults()
         pref.applyUserDefaults()
-        
-        // Launch the onboarding agent
-        renderer.onboarding.open(delay: 1.0)
     }
     
     @IBAction func importScriptAction(_ sender: Any!) {
@@ -320,7 +335,7 @@ extension MyController: NSMenuItemValidation {
             if result == .OK, let url = self.mySavePanel.url {
                 
                 do {
-                    try self.emu?.amiga.saveSnapshot(url: url)
+                    try self.emu?.amiga.saveSnapshot(url: url, compressor: self.pref.snapshotCompressor)
                 } catch {
                     self.showAlert(.cantExport(url: url), error: error, async: true)
                 }
@@ -383,7 +398,7 @@ extension MyController: NSMenuItemValidation {
     @IBAction func stopAndGoAction(_ sender: Any!) {
         
         if let emu = emu {
-            if emu.running { emu.pause() } else { try? emu.run() }
+            if emu.running { emu.pauseAsync() } else { try? emu.runAsync() }
         }
     }
     
@@ -399,20 +414,20 @@ extension MyController: NSMenuItemValidation {
     
     @IBAction func resetAction(_ sender: Any!) {
         
-        emu?.hardReset()
-        try? emu?.run()
+        emu?.hardResetAsync()
+        try? emu?.runAsync()
     }
     
     @IBAction func powerAction(_ sender: Any!) {
         
         if emu?.poweredOn == true {
             
-            emu?.powerOff()
+            emu?.powerOffAsync()
             
         } else {
             
             do {
-                try emu?.run()
+                try emu?.runAsync()
             } catch {
                 showAlert(.cantRun, error: error)
             }
@@ -689,38 +704,58 @@ extension MyController: NSMenuItemValidation {
         }
     }
     
-    @IBAction func exportRecentHdrDummyAction(_ sender: NSMenuItem!) {}
-    @IBAction func exportRecentHdrAction(_ sender: NSMenuItem!) {
+    @IBAction func storageHdrDummyAction(_ sender: NSMenuItem!) {}
+
+    @IBAction func storageFileAction(_ sender: NSMenuItem!) {
         
-        let drive = sender.tag >> 16
-        let slot = sender.tag & 0xFFFF
+        loginfo(.media, "storageFileAction(hd: \(sender.tag))")
         
-        exportRecentAction(hd: drive, slot: slot)
-    }
-    
-    func exportRecentAction(hd n: Int, slot: Int) {
+        // A drive that lives in a file already is where it belongs
+        if emu?.hd(sender)?.url != nil { return }
         
-        loginfo(.media, "exportRecentAction(hd: \(n), slot: \(slot))")
+        // Ask for the file the disk is to live in from now on
+        let nr = sender.tag
         
-        if let url = mm.getRecentlyExportedHdrURL(slot, hd: n) {
+        mySavePanel.configure(types: [ .hdf, .hdz ],
+                              prompt: "Save",
+                              title: "Save",
+                              nameFieldLabel: "Save As:",
+                              nameFieldStringValue: "hd\(nr).hdf")
+        
+        mySavePanel.open(for: window, { result in
             
-            do {
-                try mydocument.export(hardDrive: n, to: url)
+            if result == .OK, let url = self.mySavePanel.url {
                 
-            } catch {
-                showAlert(.cantExport(url: url), error: error)
+                do {
+                    try self.emu?.hd(nr)?.saveAs(url: url)
+                } catch {
+                    self.showAlert(.cantExport(url: url), error: error, async: true)
+                }
             }
+        })
+    }
+
+    @IBAction func storageMemoryAction(_ sender: NSMenuItem!) {
+        
+        loginfo(.media, "storageMemoryAction(hd: \(sender.tag))")
+        
+        do {
+            try emu?.hd(sender)?.loadIntoMemory()
+        } catch {
+            showAlert(.cantLoadIntoMemory, error: error)
         }
+    }
+
+    @IBAction func persistHdrAction(_ sender: NSMenuItem!) {
+        
+        loginfo(.media, "persistHdrAction(hd: \(sender.tag))")
+        
+        emu?.hd(sender)?.persist()
     }
     
     @IBAction func clearRecentlyAttachedHdrsAction(_ sender: NSMenuItem!) {
         
         MediaManager.clearRecentlyAttachedHdrURLs()
-    }
-    
-    @IBAction func clearRecentlyExportedHdrsAction(_ sender: NSMenuItem!) {
-        
-        mm.clearRecentlyExportedHdrURLs(hd: sender.tag)
     }
     
     @IBAction func exportHdrAction(_ sender: NSMenuItem!) {
@@ -747,6 +782,12 @@ extension MyController: NSMenuItemValidation {
         if let hdn = emu?.hd(sender) {
             hdn.setFlag(.BOOTABLE, value: !hdn.getFlag(.BOOTABLE))
         }
+    }
+
+    @IBAction func writeThroughHdrAction(_ sender: NSMenuItem!) {
+        
+        let on = config.hdnWriteThrough(sender.tag) != .NEVER
+        config.setHdnWriteThrough(sender.tag, mode: on ? .NEVER : .ON_IDLE)
     }
     
     //

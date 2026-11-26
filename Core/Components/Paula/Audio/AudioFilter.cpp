@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Emulator.h"
 #include "CIA.h"
 #include "utl/io.h"
@@ -234,7 +234,7 @@ AudioFilter::setOption(Opt option, i64 value)
 void
 AudioFilter::setup(double sampleRate)
 {
-    logdebug(AUD_DEBUG, "Setting sample rate to %.1f Hz\n", sampleRate);
+    logmsg(LOG_AUD, "Setting sample rate to %.1f Hz\n", sampleRate);
 
     setupLoFilter(sampleRate);
     setupLedFilter(sampleRate);

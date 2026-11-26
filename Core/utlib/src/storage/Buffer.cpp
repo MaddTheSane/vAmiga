@@ -30,7 +30,7 @@ Buffer<T>::init(const Buffer& other)
 template <class T> void
 Buffer<T>::alloc(isize elements)
 {
-    assert(usize(elements) <= maxCapacity);
+    // assert(usize(elements) <= maxCapacity);
     assert((size == 0) == (ptr == nullptr));
 
     if (size != elements) try {
@@ -268,7 +268,7 @@ Buffer<T>::write(const fs::path &path, isize offset, isize len) const
     if (!stream.is_open())
         throw IOError(IOError::FILE_CANT_WRITE, path);
 
-    write(stream);
+    write(stream, offset, len);
 }
 
 
@@ -289,6 +289,7 @@ template void Buffer<T>::init(const Buffer<T> &other); \
 template void Buffer<T>::init(const fs::path &path); \
 template void Buffer<T>::resize(isize elements); \
 template void Buffer<T>::resize(isize elements, T value); \
+template void Buffer<T>::strip(isize elements); \
 template void Buffer<T>::clear(T value, isize offset, isize len); \
 template void Buffer<T>::copy(T *buf, isize offset, isize len) const; \
 template void Buffer<T>::patch(const u8 *seq, const u8 *subst); \

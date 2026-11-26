@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Agnus.h"
 #include "Denise.h"
 
@@ -114,17 +114,63 @@ Agnus::doAudioDmaRead()
 template <int bitplane> u16
 Agnus::doBitplaneDmaRead()
 {
-    assert(bitplane >= 0 && bitplane <= 5);
+    assert(bitplane >= 0 && bitplane <= 7);
     constexpr BusOwner owner = BusOwner(BUS_BPL1 + bitplane);
-    
-    u16 result = mem.peek16 <Accessor::AGNUS> (bplpt[bitplane]);
+        
+    auto numWords = bplFetchWords();
+        
+    switch (isAGA() ? fmode & 0b11 : 0) {
+            
+        case 0:
+          
+            bpldatNext[bitplane] = mem.peek16<Accessor::AGNUS>(bplpt[bitplane]);
+            bpldatNextValid[bitplane] = 0;
+            break;
+            
+        case 1: {
+            
+            u64 w0 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane]);
+            u64 w1 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane] | 0b010);
 
+            bpldatNext[bitplane] = w1 << 16 | w0;
+            bpldatNextValid[bitplane] = 1;
+            break;
+        }
+
+        case 2: {
+            
+            u64 w0 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane]);
+
+            bpldatNext[bitplane] = w0 << 16 | w0;
+            bpldatNextValid[bitplane] = 1;
+            break;
+        }
+
+        case 3: {
+            
+            u64 w0 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane]);
+            u64 w1 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane] | 0b010);
+            u64 w2 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane] | 0b100);
+            u64 w3 = mem.peek16<Accessor::AGNUS>(bplpt[bitplane] | 0b110);
+
+            bpldatNext[bitplane] = w3 << 48 | w2 << 32 | w1 << 16 | w0;
+            bpldatNextValid[bitplane] = 3;
+            break;
+        }
+
+        default:
+            fatalError;
+    }
+
+    u16 result = bpldatNext[bitplane] & 0xFFFF;
+    bpldatNext[bitplane] >>= 16;
+    
     busOwner[pos.h] = owner;
     busAddr[pos.h] = bplpt[bitplane];
     busData[pos.h] = result;
     stats.usage[isize(owner)]++;
 
-    bplpt[bitplane] += 2;
+    bplpt[bitplane] += 2 * numWords;
     return result;
 }
 
@@ -134,15 +180,82 @@ Agnus::doSpriteDmaRead()
     assert(channel >= 0 && channel <= 7);
     constexpr BusOwner owner = BusOwner(BUS_SPRITE0 + channel);
 
-    u16 result = mem.peek16 <Accessor::AGNUS> (sprpt[channel]);
+    auto numWords = sprFetchWords();
+
+    /* The words are read individually and the low address bits are supplied
+     * by the fetch, not by the pointer. A wide fetch therefore truncates an
+     * unaligned pointer rather than honoring it, exactly as a wide bitplane
+     * fetch does (see doBitplaneDmaRead).
+     */
+    switch (isAGA() ? (fmode >> 2) & 0b11 : 0) {
+
+        case 0:
+
+            sprdatNext[channel] = mem.peek16<Accessor::AGNUS>(sprpt[channel]);
+            break;
+
+        case 1: {
+
+            u64 w0 = mem.peek16<Accessor::AGNUS>(sprpt[channel]);
+            u64 w1 = mem.peek16<Accessor::AGNUS>(sprpt[channel] | 0b010);
+
+            sprdatNext[channel] = w1 << 16 | w0;
+            break;
+        }
+
+        case 2: {
+
+            u64 w0 = mem.peek16<Accessor::AGNUS>(sprpt[channel]);
+
+            sprdatNext[channel] = w0 << 16 | w0;
+            break;
+        }
+
+        case 3: {
+
+            u64 w0 = mem.peek16<Accessor::AGNUS>(sprpt[channel]);
+            u64 w1 = mem.peek16<Accessor::AGNUS>(sprpt[channel] | 0b010);
+            u64 w2 = mem.peek16<Accessor::AGNUS>(sprpt[channel] | 0b100);
+            u64 w3 = mem.peek16<Accessor::AGNUS>(sprpt[channel] | 0b110);
+
+            sprdatNext[channel] = w3 << 48 | w2 << 32 | w1 << 16 | w0;
+            break;
+        }
+
+        default:
+            fatalError;
+    }
+
+    u16 result = sprdatNext[channel] & 0xFFFF;
+    sprdatNext[channel] >>= 16;
 
     busOwner[pos.h] = owner;
     busAddr[pos.h] = sprpt[channel];
     busData[pos.h] = result;
     stats.usage[isize(owner)]++;
 
-    sprpt[channel] += 2;
+    sprpt[channel] += 2 * numWords;
     return result;
+}
+
+template <int channel> u64
+Agnus::spriteDmaExt() const
+{
+    assert(channel >= 0 && channel <= 7);
+
+    /* The shift register is filled from the top: the word returned by
+     * doSpriteDmaRead occupies bits 63-48, the next one bits 47-32, and so
+     * on. sprdatNext holds those remaining words the other way round, with
+     * the next one in the low 16 bits, so the order has to be flipped.
+     */
+    u64 rest = sprdatNext[channel];
+    u64 ext = 0;
+
+    for (isize i = 0; i < sprFetchWords() - 1; i++, rest >>= 16) {
+        ext |= (rest & 0xFFFF) << (32 - 16 * i);
+    }
+
+    return ext;
 }
 
 u16
@@ -220,6 +333,8 @@ template u16 Agnus::doBitplaneDmaRead<2>();
 template u16 Agnus::doBitplaneDmaRead<3>();
 template u16 Agnus::doBitplaneDmaRead<4>();
 template u16 Agnus::doBitplaneDmaRead<5>();
+template u16 Agnus::doBitplaneDmaRead<6>();
+template u16 Agnus::doBitplaneDmaRead<7>();
 
 template u16 Agnus::doSpriteDmaRead<0>();
 template u16 Agnus::doSpriteDmaRead<1>();
@@ -229,6 +344,15 @@ template u16 Agnus::doSpriteDmaRead<4>();
 template u16 Agnus::doSpriteDmaRead<5>();
 template u16 Agnus::doSpriteDmaRead<6>();
 template u16 Agnus::doSpriteDmaRead<7>();
+
+template u64 Agnus::spriteDmaExt<0>() const;
+template u64 Agnus::spriteDmaExt<1>() const;
+template u64 Agnus::spriteDmaExt<2>() const;
+template u64 Agnus::spriteDmaExt<3>() const;
+template u64 Agnus::spriteDmaExt<4>() const;
+template u64 Agnus::spriteDmaExt<5>() const;
+template u64 Agnus::spriteDmaExt<6>() const;
+template u64 Agnus::spriteDmaExt<7>() const;
 
 template bool Agnus::allocateBus<BusOwner::COPPER>();
 template bool Agnus::allocateBus<BusOwner::BLITTER>();

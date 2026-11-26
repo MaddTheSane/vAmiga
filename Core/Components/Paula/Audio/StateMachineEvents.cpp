@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Paula.h"
 
 namespace vamiga {
@@ -17,7 +17,7 @@ StateMachine<nr>::serviceEvent()
 {
     assert(agnus.id[SLOT_CH0+nr] == CHX_PERFIN);
 
-    logdebug(AUD_DEBUG, "CHX_PERFIN state = %ld\n", state);
+    logmsg(LOG_AUD, "CHX_PERFIN state = %td\n", state);
 
     switch (state) {
 

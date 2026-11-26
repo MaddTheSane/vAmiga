@@ -9,7 +9,7 @@
 
 #pragma once
 
-#import "config.h"
+#import "vaconfig.h"
 #import "VAmigaTypes.h"
 #import <Cocoa/Cocoa.h>
 #import <MetalKit/MetalKit.h>
@@ -21,6 +21,23 @@ using namespace retro::vault::amiga;
 //
 // Forward declarations
 //
+
+@class ExceptionWrapper;
+
+/* Receives the messages of the emulator.
+ *
+ * Messages are delivered on the main thread (hence the main actor on the Swift
+ * side), in the order they were sent. The string that a message may carry is
+ * passed on as an attachment, because the pointer in the message itself is
+ * only valid while the emulator thread is delivering it. A message that
+ * reports a failure carries the exception, which is nil otherwise.
+ */
+NS_SWIFT_UI_ACTOR
+@protocol MessageListener <NSObject>
+
+- (void)processMessage:(Message)msg attachment:(NSString *)attachment exception:(ExceptionWrapper *)exception;
+
+@end
 
 @class AudioPortProxy;
 @class AgnusProxy;
@@ -34,7 +51,7 @@ using namespace retro::vault::amiga;
 @class DeniseProxy;
 @class DiskControllerProxy;
 @class DiskFileProxy;
-@class DmaDebuggerProxy;
+@class XRayProxy;
 @class FloppyDiskImageProxy;
 @class FloppyDriveProxy;
 @class GuardsProxy;
@@ -186,7 +203,7 @@ ImageInfo scan(const fs::path &url);
     CPUProxy *cpu;
     DeniseProxy *denise;
     DiskControllerProxy *diskController;
-    DmaDebuggerProxy *dmaDebugger;
+    XRayProxy *xray;
     FloppyDriveProxy *df0;
     FloppyDriveProxy *df1;
     FloppyDriveProxy *df2;
@@ -222,7 +239,7 @@ ImageInfo scan(const fs::path &url);
 @property (readonly, strong) CPUProxy *cpu;
 @property (readonly, strong) DeniseProxy *denise;
 @property (readonly, strong) DiskControllerProxy *diskController;
-@property (readonly, strong) DmaDebuggerProxy *dmaDebugger;
+@property (readonly, strong) XRayProxy *xray;
 @property (readonly, strong) FloppyDriveProxy *df0;
 @property (readonly, strong) FloppyDriveProxy *df1;
 @property (readonly, strong) FloppyDriveProxy *df2;
@@ -266,28 +283,28 @@ ImageInfo scan(const fs::path &url);
 @property (readonly) BOOL tracking;
 
 - (void)launch:(ExceptionWrapper *)ex;
-- (void)launch:(const void *)listener function:(Callback *)func exception:(ExceptionWrapper *)ex;
+- (void)launch:(id<MessageListener>)listener exception:(ExceptionWrapper *)ex;
 - (void)wakeUp;
 
-- (void)isReady:(ExceptionWrapper *)ex;
-- (void)powerOn;
-- (void)powerOff;
-- (void)run:(ExceptionWrapper *)ex;
-- (void)pause;
+- (void)checkReady:(ExceptionWrapper *)ex;
+- (void)powerOnAsync;
+- (void)powerOffAsync;
+- (void)runAsync:(ExceptionWrapper *)ex;
+- (void)pauseAsync;
 - (void)halt;
 - (void)suspend;
 - (void)resume;
-- (void)warpOn;
-- (void)warpOn:(NSInteger)source;
-- (void)warpOff;
-- (void)warpOff:(NSInteger)source;
-- (void)trackOn;
-- (void)trackOn:(NSInteger)source;
-- (void)trackOff;
-- (void)trackOff:(NSInteger)source;
+- (void)warpOnAsync;
+- (void)warpOnAsync:(NSInteger)source;
+- (void)warpOffAsync;
+- (void)warpOffAsync:(NSInteger)source;
+- (void)trackOnAsync;
+- (void)trackOnAsync:(NSInteger)source;
+- (void)trackOffAsync;
+- (void)trackOffAsync:(NSInteger)source;
 
-- (void)hardReset;
-- (void)softReset;
+- (void)hardResetAsync;
+- (void)softResetAsync;
 
 - (void)stepInto;
 - (void)stepOver;
@@ -297,20 +314,24 @@ ImageInfo scan(const fs::path &url);
 - (NSInteger)get:(Opt)opt;
 - (NSInteger)get:(Opt)opt id:(NSInteger)id;
 - (NSInteger)get:(Opt)opt drive:(NSInteger)id;
-- (BOOL)set:(Opt)opt value:(NSInteger)val;
-- (BOOL)set:(Opt)opt enable:(BOOL)val;
-- (BOOL)set:(Opt)opt id:(NSInteger)id value:(NSInteger)val;
-- (BOOL)set:(Opt)opt id:(NSInteger)id enable:(BOOL)val;
-- (BOOL)set:(Opt)opt drive:(NSInteger)id value:(NSInteger)val;
-- (BOOL)set:(Opt)opt drive:(NSInteger)id enable:(BOOL)val;
+- (BOOL)setAsync:(Opt)opt value:(NSInteger)val;
+- (BOOL)setAsync:(Opt)opt enable:(BOOL)val;
+- (BOOL)setAsync:(Opt)opt id:(NSInteger)id value:(NSInteger)val;
+- (BOOL)setAsync:(Opt)opt id:(NSInteger)id enable:(BOOL)val;
+- (BOOL)setAsync:(Opt)opt drive:(NSInteger)id value:(NSInteger)val;
+- (BOOL)setAsync:(Opt)opt drive:(NSInteger)id enable:(BOOL)val;
 - (void)exportConfig:(NSURL *)url exception:(ExceptionWrapper *)ex;
 
-- (void)put:(Cmd)cmd;
-- (void)put:(Cmd)type value:(NSInteger)value;
-- (void)put:(Cmd)type value:(NSInteger)value value2:(NSInteger)value2;
-- (void)put:(Cmd)type key:(KeyCmd)cmd;
-- (void)put:(Cmd)type action:(GamePadCmd)cmd;
-- (void)put:(Cmd)type coord:(CoordCmd)cmd;
+- (void)putAsync:(Cmd)cmd;
+- (void)putAsync:(Cmd)type value:(NSInteger)value;
+- (void)putAsync:(Cmd)type value:(NSInteger)value value2:(NSInteger)value2;
+- (void)putAsync:(Cmd)type key:(KeyCmd)cmd;
+- (void)putAsync:(Cmd)type action:(GamePadCmd)cmd;
+- (void)putAsync:(Cmd)type coord:(CoordCmd)cmd;
+
+
+// Returns the name of a configuration option (e.g., for error messages)
++ (NSString *)keyForOption:(NSInteger)opt;
 
 @end
 
@@ -386,15 +407,8 @@ ImageInfo scan(const fs::path &url);
 @property (readonly) NSInteger loggedInstructions;
 - (void)clearLog;
 
-- (NSString *)disassembleRecordedInstr:(NSInteger)i length:(NSInteger *)len;
-- (NSString *)disassembleRecordedBytes:(NSInteger)i length:(NSInteger)len;
-- (NSString *)disassembleRecordedFlags:(NSInteger)i;
-- (NSString *)disassembleRecordedPC:(NSInteger)i;
-
-- (NSString *)disassembleWord:(NSInteger)value;
-- (NSString *)disassembleAddr:(NSInteger)addr;
-- (NSString *)disassembleInstr:(NSInteger)addr length:(NSInteger *)len;
-- (NSString *)disassembleWords:(NSInteger)addr length:(NSInteger)len;
+- (NSString *)disassemble:(NSInteger)addr format:(NSString *)fmt length:(NSInteger *)len;
+- (NSString *)disassembleRecorded:(NSInteger)nr format:(NSString *)fmt length:(NSInteger *)len;
 
 - (NSString *)vectorName:(NSInteger)nr;
 
@@ -415,12 +429,14 @@ ImageInfo scan(const fs::path &url);
 - (SnapshotProxy *) takeSnapshot:(Compressor)compressor;
 - (void)loadSnapshot:(SnapshotProxy *)proxy exception:(ExceptionWrapper *)ex;
 - (void)loadSnapshotFromUrl:(NSURL *)url exception:(ExceptionWrapper *)ex;
-- (void)saveSnapshotToUrl:(NSURL *)url exception:(ExceptionWrapper *)ex;
+- (void)saveSnapshotToUrl:(NSURL *)url compressor:(Compressor)c exception:(ExceptionWrapper *)ex;
 
 - (void)loadWorkspace:(NSURL *)url exception:(ExceptionWrapper *)ex;
 - (void)saveWorkspace:(NSURL *)url exception:(ExceptionWrapper *)ex;
+- (void)saveWorkspaceAsync:(NSURL *)url;
+- (void)saveSnapshotAsync:(NSURL *)url compressor:(Compressor)c;
 
-- (BOOL) getMessage:(Message *)msg;
+- (BOOL) getMessage:(Message *)msg exception:(ExceptionWrapper *)ex;
 
 @end
 
@@ -479,7 +495,12 @@ ImageInfo scan(const fs::path &url);
 // Audio port
 //
 
-@interface AudioPortProxy : CoreComponentProxy { }
+@interface AudioPortProxy : CoreComponentProxy {
+
+    // Highest amplitudes seen by the waveform drawing functions (auto-scaling)
+    float maxAmpL;
+    float maxAmpR;
+}
 
 @property (readonly) AudioPortMetrics stats;
 
@@ -543,9 +564,9 @@ ImageInfo scan(const fs::path &url);
 // DMA Debugger
 //
 
-@interface DmaDebuggerProxy : Proxy { }
+@interface XRayProxy : Proxy { }
 
-@property (readonly) DmaDebuggerInfo info;
+@property (readonly) XRayInfo info;
 
 @end
 
@@ -557,6 +578,9 @@ ImageInfo scan(const fs::path &url);
 @interface LogicAnalyzerProxy : Proxy { }
 
 @property (readonly) LogicAnalyzerInfo info;
+
+@property (readonly) NSInteger traceCount;
+- (LogicAnalyzerSample)traceSample:(NSInteger)nr;
 
 @end
 
@@ -633,6 +657,7 @@ ImageInfo scan(const fs::path &url);
 - (void)lockTexture;
 - (void)unlockTexture;
 - (void)texture:(const u32 **)ptr nr:(NSInteger *)nr lof:(bool *)lof prevlof:(bool *)prevlof;
+- (const u32 *)xrayTexture;
 - (void)innerArea:(NSInteger *)x1 x2:(NSInteger *)x2 y1:(NSInteger *)y1 y2:(NSInteger *)y2;
 - (void)innerAreaNormalized:(double *)x1 x2:(double *)x2 y1:(double *)y1 y2:(double *)y2;
 
@@ -746,7 +771,11 @@ ImageInfo scan(const fs::path &url);
 // FloppyDriveProxy
 //
 
-@interface FloppyDriveProxy : CoreComponentProxy { }
+@interface FloppyDriveProxy : CoreComponentProxy {
+
+    // The emulator this drive belongs to
+    @public void *emu;
+}
 
 @property (readonly) FloppyDriveConfig config;
 @property (readonly) FloppyDriveInfo info;
@@ -762,6 +791,15 @@ ImageInfo scan(const fs::path &url);
 - (void)writeToFile:(NSURL *)url exception:(ExceptionWrapper *)ex;
 - (NSString *)readTrackBits:(NSInteger)track;
 
+// The file the disk lives in (always nil, floppy disks live in memory)
+@property (readonly) NSURL *url;
+
+// Indicates whether the file is behind the disk (always NO for floppy disks)
+@property (readonly) BOOL needsPersisting;
+
+// Writes all changes back to the file the disk lives in (no effect for floppy disks)
+- (void)persist;
+
 @end
 
 
@@ -772,7 +810,7 @@ ImageInfo scan(const fs::path &url);
 @interface HdControllerProxy : CoreComponentProxy { }
 
 @property (readonly) HdcInfo info;
-@property (readonly) HdcStats stats;
+@property (readonly) HdcMetrics stats;
 
 @end
 
@@ -784,6 +822,9 @@ ImageInfo scan(const fs::path &url);
 @interface HardDriveProxy : CoreComponentProxy { 
 
     HdControllerProxy *controller;
+
+    // The emulator this drive belongs to
+    @public void *emu;
 }
 
 @property (readonly, strong) HdControllerProxy *controller;
@@ -803,6 +844,18 @@ ImageInfo scan(const fs::path &url);
 - (void)changeGeometry:(NSInteger)c h:(NSInteger)h s:(NSInteger)s b:(NSInteger)b exception:(ExceptionWrapper *)ex;
 - (NSArray *) geometries;
 - (void)writeToFile:(NSURL *)url exception:(ExceptionWrapper *)ex;
+
+// The file the disk lives in (nil for a drive that was built in memory)
+@property (readonly) NSURL *url;
+
+// Loads the disk into memory and lets go of its image file
+- (void)loadIntoMemory:(ExceptionWrapper *)ex;
+
+// Writes the disk to a file and continues on top of it
+- (void)saveAs:(NSURL *)url exception:(ExceptionWrapper *)ex;
+
+// Writes all changes back to the file the disk lives in
+- (void)persist;
 
 @end
 
@@ -889,10 +942,6 @@ ImageInfo scan(const fs::path &url);
 
 @protocol MakeWithFile <NSObject>
 + (instancetype)makeWithFile:(NSString *)path exception:(ExceptionWrapper *)ex;
-@end
-
-@protocol MakeWithBuffer <NSObject>
-+ (instancetype)makeWithBuffer:(const void *)buf length:(NSInteger)len exception:(ExceptionWrapper *)ex;
 @end
 
 @protocol MakeWithDrive <NSObject>

@@ -7,9 +7,10 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Keyboard.h"
 #include "Amiga.h"
+#include "Emulator.h"
 #include "utl/io.h"
 
 namespace vamiga {
@@ -130,7 +131,7 @@ Keyboard::press(KeyCode keycode)
     
     if (!keyDown[keycode] && !queue.isFull()) {
         
-        logdebug(KBD_DEBUG, "Pressing Amiga key %02X\n", keycode);
+        logmsg(LOG_KBD, "Pressing Amiga key %02X\n", keycode);
         
         keyDown[keycode] = true;
         queue.write(keycode);
@@ -155,7 +156,7 @@ Keyboard::release(KeyCode keycode)
     // Only proceed if the key is currently pressed and unlocked
     if (keyDown[keycode] && !isLocked(keycode) && !queue.isFull()) {
 
-        logdebug(KBD_DEBUG, "Releasing Amiga key %02X\n", keycode);
+        logmsg(LOG_KBD, "Releasing Amiga key %02X\n", keycode);
 
         keyDown[keycode] = false;
         queue.write(keycode | 0x80);
@@ -227,16 +228,84 @@ Keyboard::wakeUp()
 {
     if (!agnus.hasEvent<SLOT_KBD>()) {
         
-        logdebug(KBD_DEBUG, "Wake up\n");
+        logmsg(LOG_KBD, "Wake up\n");
         state = KbState::SEND;
         execute();
+    }
+}
+
+optional<std::pair<KeyCode, bool>>
+Keyboard::keyFor(char c)
+{
+    // Keys of the main block on a US keyboard (unshifted, shifted)
+    static const struct { KeyCode code; char plain; char shifted; } keys[] = {
+
+        { 0x00, '`', '~' }, { 0x01, '1', '!' }, { 0x02, '2', '@' }, { 0x03, '3', '#' },
+        { 0x04, '4', '$' }, { 0x05, '5', '%' }, { 0x06, '6', '^' }, { 0x07, '7', '&' },
+        { 0x08, '8', '*' }, { 0x09, '9', '(' }, { 0x0A, '0', ')' }, { 0x0B, '-', '_' },
+        { 0x0C, '=', '+' }, { 0x0D, '\\', '|' },
+        { 0x10, 'q', 'Q' }, { 0x11, 'w', 'W' }, { 0x12, 'e', 'E' }, { 0x13, 'r', 'R' },
+        { 0x14, 't', 'T' }, { 0x15, 'y', 'Y' }, { 0x16, 'u', 'U' }, { 0x17, 'i', 'I' },
+        { 0x18, 'o', 'O' }, { 0x19, 'p', 'P' }, { 0x1A, '[', '{' }, { 0x1B, ']', '}' },
+        { 0x20, 'a', 'A' }, { 0x21, 's', 'S' }, { 0x22, 'd', 'D' }, { 0x23, 'f', 'F' },
+        { 0x24, 'g', 'G' }, { 0x25, 'h', 'H' }, { 0x26, 'j', 'J' }, { 0x27, 'k', 'K' },
+        { 0x28, 'l', 'L' }, { 0x29, ';', ':' }, { 0x2A, '\'', '"' },
+        { 0x31, 'z', 'Z' }, { 0x32, 'x', 'X' }, { 0x33, 'c', 'C' }, { 0x34, 'v', 'V' },
+        { 0x35, 'b', 'B' }, { 0x36, 'n', 'N' }, { 0x37, 'm', 'M' }, { 0x38, ',', '<' },
+        { 0x39, '.', '>' }, { 0x3A, '/', '?' }
+    };
+
+    switch (c) {
+
+        case ' ':   return std::pair { KeyCode(0x40), false };
+        case '\b':  return std::pair { KeyCode(0x41), false };
+        case '\t':  return std::pair { KeyCode(0x42), false };
+        case '\n':  return std::pair { KeyCode(0x44), false };
+
+        default:
+            break;
+    }
+
+    for (auto &key : keys) {
+
+        if (c == key.plain) return std::pair { key.code, false };
+        if (c == key.shifted) return std::pair { key.code, true };
+    }
+    return { };
+}
+
+void
+Keyboard::autoType(const string &text)
+{
+    constexpr KeyCode shift = 0x60;
+    constexpr double delta = 0.02;
+
+    double delay = 0.0;
+
+    auto put = [&](Cmd type, KeyCode code) {
+
+        emulator.put(Command(type, KeyCmd { .keycode = code, .delay = delay }));
+        delay += delta;
+    };
+
+    for (char c : text) {
+
+        if (c == '\r') continue;
+
+        auto key = keyFor(c);
+        if (!key) continue;
+
+        if (key->second) put(Cmd::KEY_PRESS, shift);
+        put(Cmd::KEY_PRESS, key->first);
+        put(Cmd::KEY_RELEASE, key->first);
+        if (key->second) put(Cmd::KEY_RELEASE, shift);
     }
 }
 
 void
 Keyboard::abortTyping()
 {
-    loginfo(KEY_DEBUG, "abortTyping()\n");
+    logmsg(LOG_KEY, "abortTyping()\n");
 
     {   SYNCHRONIZED
 
@@ -251,7 +320,7 @@ Keyboard::abortTyping()
 void
 Keyboard::setSPLine(bool value, Cycle cycle)
 {
-    logdebug(KBD_DEBUG, "setSPLine(%d)\n", value);
+    logmsg(LOG_KBD, "setSPLine(%d)\n", value);
 
     if (value) {
         if (spHigh <= spLow) spHigh = cycle;
@@ -275,13 +344,13 @@ Keyboard::setSPLine(bool value, Cycle cycle)
 
     if (accept) {
 
-        logdebug(KBD_DEBUG, "Accepting handshake (SP low for %ld usec)\n", diff);
+        logmsg(LOG_KBD, "Accepting handshake (SP low for %td usec)\n", diff);
         processHandshake();
     }
 
     if (reject) {
 
-        logdebug(KBD_DEBUG, "REJECTING handshake (SP low for %ld usec)\n", diff);
+        logmsg(LOG_KBD, "REJECTING handshake (SP low for %td usec)\n", diff);
     }
 }
 
@@ -314,7 +383,7 @@ Keyboard::execute()
             
         case KbState::SELFTEST:
             
-            logdebug(KBD_DEBUG, "KB_SELFTEST\n");
+            logmsg(LOG_KBD, "KB_SELFTEST\n");
             
             // Await a handshake within the next second
             agnus.scheduleRel<SLOT_KBD>(SEC(1), KBD_TIMEOUT);
@@ -322,13 +391,13 @@ Keyboard::execute()
             
         case KbState::SYNC:
             
-            logdebug(KBD_DEBUG, "KB_SYNC\n");
+            logmsg(LOG_KBD, "KB_SYNC\n");
             sendSyncPulse();
             break;
             
         case KbState::STRM_ON:
             
-            logdebug(KBD_DEBUG, "KB_STRM_ON\n");
+            logmsg(LOG_KBD, "KB_STRM_ON\n");
             
             // Send the "Initiate power-up key stream" code ($FD)
             sendKeyCode(0xFD);
@@ -336,7 +405,7 @@ Keyboard::execute()
             
         case KbState::STRM_OFF:
             
-            logdebug(KBD_DEBUG, "KB_STRM_OFF\n");
+            logmsg(LOG_KBD, "KB_STRM_OFF\n");
             
             // Send the "Terminate key stream" code ($FE)
             sendKeyCode(0xFE);
@@ -344,7 +413,7 @@ Keyboard::execute()
             
         case KbState::SEND:
 
-            logdebug(KBD_DEBUG, "KB_SEND\n");
+            logmsg(LOG_KBD, "KB_SEND\n");
 
             // Send a key code if the buffer is filled
             if (!queue.isEmpty()) {
@@ -362,7 +431,7 @@ Keyboard::execute()
 void
 Keyboard::sendKeyCode(u8 code)
 {
-    logdebug(KBD_DEBUG, "sendKeyCode(%d)\n", code);
+    logmsg(LOG_KBD, "sendKeyCode(%d)\n", code);
 
     // Reorder and invert the key code bits (6-5-4-3-2-1-0-7)
     shiftReg = ~((code << 1) | (code >> 7)) & 0xFF;
@@ -401,7 +470,7 @@ Keyboard::sendSyncPulse()
      *  1 and waits again. This process will continue until a handshake pulse
      *  arrives."
      */
-    logdebug(KBD_DEBUG, "sendSyncPulse\n");
+    logmsg(LOG_KBD, "sendSyncPulse\n");
     
     if (config.accurate) {
         
@@ -419,15 +488,20 @@ Keyboard::processCommand(const Command &cmd)
 {
     if (cmd.key.delay > 0) {
 
-        logdebug(KEY_DEBUG, "%s: Delayed for %f sec\n", CmdEnum::key(cmd.type), cmd.key.delay);
+        logmsg(LOG_KEY, "%s: Delayed for %f sec\n", CmdEnum::key(cmd.type), cmd.key.delay);
 
+        if (pending.isFull()) {
+
+            logmsg(LOG_WARN, "%s: Too many pending key events. Dropped.\n", CmdEnum::key(cmd.type));
+            return;
+        }
         pending.insert(agnus.clock + SEC(cmd.key.delay),
                        Command(cmd.type, KeyCmd { .keycode = cmd.key.keycode }));
         agnus.scheduleImm<SLOT_KEY>(KEY_AUTO_TYPE);
 
     } else {
 
-        logdebug(KEY_DEBUG, "%s\n", CmdEnum::key(cmd.type));
+        logmsg(LOG_KEY, "%s\n", CmdEnum::key(cmd.type));
 
         switch (cmd.type) {
 

@@ -42,11 +42,6 @@ public class MyAppDelegate: NSObject, NSApplicationDelegate {
     @IBOutlet weak var hd2OpenRecent: NSMenuItem!
     @IBOutlet weak var hd3OpenRecent: NSMenuItem!
     
-    @IBOutlet weak var hd0ExportRecent: NSMenuItem!
-    @IBOutlet weak var hd1ExportRecent: NSMenuItem!
-    @IBOutlet weak var hd2ExportRecent: NSMenuItem!
-    @IBOutlet weak var hd3ExportRecent: NSMenuItem!
-    
     // Replace the old document controller by instantiating a custom controller
     let myDocumentController = MyDocumentController()
     
@@ -64,7 +59,7 @@ public class MyAppDelegate: NSObject, NSApplicationDelegate {
     var database = DeviceDatabase()
     
     // Command line arguments
-    var argv: [String] = []
+    var argv: [String] = Array(CommandLine.arguments.dropFirst())
     
     // User activity token obtained in applicationDidFinishLaunching()
     var token: NSObjectProtocol!
@@ -88,8 +83,6 @@ public class MyAppDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidFinishLaunching(_ aNotification: Notification) {
         
         token = ProcessInfo.processInfo.beginActivity(options: [ .idleSystemSleepDisabled, .suddenTerminationDisabled ], reason: "Running an emulator")
-        argv = Array(CommandLine.arguments.dropFirst())
-        
         loginfo(.lifetime, "Launched with arguments \(argv)")
     }
     
@@ -132,8 +125,8 @@ extension MyAppDelegate {
     static var currentController: MyController? {
         didSet {
             if currentController !== oldValue {
-                oldValue?.emu?.put(.FOCUS, value: 0)
-                currentController?.emu?.put(.FOCUS, value: 1)
+                oldValue?.emu?.putAsync(.FOCUS, value: 0)
+                currentController?.emu?.putAsync(.FOCUS, value: 1)
             }
         }
     }

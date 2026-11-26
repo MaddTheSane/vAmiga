@@ -7,7 +7,7 @@
 // See https://www.gnu.org for license information
 // -----------------------------------------------------------------------------
 
-#import "config.h"
+#import "vaconfig.h"
 #import "EmulatorProxy.h"
 #import "VAmiga.h"
 #import "Emulator.h"
@@ -19,72 +19,157 @@
 using namespace vamiga;
 using namespace vamiga::moira;
 
+//
+// Message passing
+//
+
+// Declared here because the message queue callback below needs it (implemented further down)
+@interface ExceptionWrapper ()
+
+- (void)save:(const std::exception &)exception;
+
+@end
+
+/* Sits between the emulator thread and the GUI. It copies what the message
+ * queue only lends out, and hands the message over to the main thread.
+ */
+@interface MessageBridge : NSObject
+
+@property (nonatomic, weak) id<MessageListener> listener;
+
+@end
+
+@implementation MessageBridge
+
+@synthesize listener = _listener;
+
+@end
+
+// Called by the message queue, on the emulator thread
+static void forwardMessage(const void *context, Message msg, std::exception_ptr exception)
+{
+    // The bridge is owned by the emulator proxy, which outlives the emulator
+    MessageBridge *bridge = (__bridge MessageBridge *)context;
+
+    /* The string is only lent out for the duration of this call, so it is
+     * copied here. Swift never sees the pointer.
+     */
+    NSString *attachment = @"";
+    if (msg.str) {
+        NSString *text = [NSString stringWithUTF8String:msg.str];
+        if (text) attachment = text;
+    }
+    msg.str = nullptr;
+
+    // The exception is handed over as a wrapper, which stays valid for as long as it is needed
+    ExceptionWrapper *wrapper = nil;
+    if (exception) {
+        wrapper = [ExceptionWrapper new];
+        try { std::rethrow_exception(exception); }
+        catch (const std::exception &e) { [wrapper save:e]; }
+        catch (...) { wrapper.fault = 666; wrapper.what = @"Unknown error"; }
+    }
+
+    // A main queue is first-in, first-out, so messages keep their order
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [bridge.listener processMessage:msg attachment:attachment exception:wrapper];
+    });
+}
+
+@interface EmulatorProxy ()
+{
+    MessageBridge *messageBridge;
+}
+@end
+
 const VAmigaConstants VAMIGA = {
-    
-    .PAL.FREQUENCY.CLK = PAL::CLK_FREQUENCY,
-    .PAL.FREQUENCY.DMA = PAL::DMA_FREQUENCY,
-    .PAL.FREQUENCY.CPU = PAL::CPU_FREQUENCY,
 
-    .PAL.VPOS.CNT_LF = PAL::VPOS_CNT_LF,
-    .PAL.VPOS.CNT_SF = PAL::VPOS_CNT_SF,
-    .PAL.VPOS.CNT = PAL::VPOS_CNT,
-    .PAL.VPOS.MAX_LF = PAL::VPOS_MAX_LF,
-    .PAL.VPOS.MAX_SF = PAL::VPOS_MAX_SF,
-    .PAL.VPOS.MAX = PAL::VPOS_MAX,
+    .PAL = {
+        .FREQUENCY = {
+            .CLK = PAL::CLK_FREQUENCY,
+            .DMA = PAL::DMA_FREQUENCY,
+            .CPU = PAL::CPU_FREQUENCY
+        },
+        .VPOS = {
+            .CNT_LF = PAL::VPOS_CNT_LF,
+            .CNT_SF = PAL::VPOS_CNT_SF,
+            .CNT    = PAL::VPOS_CNT,
+            .MAX_LF = PAL::VPOS_MAX_LF,
+            .MAX_SF = PAL::VPOS_MAX_SF,
+            .MAX    = PAL::VPOS_MAX
+        },
+        .HPOS = {
+            .CNT_LL = PAL::HPOS_CNT,
+            .CNT_SL = PAL::HPOS_CNT,
+            .CNT    = PAL::HPOS_CNT,
+            .MAX_LL = PAL::HPOS_MAX,
+            .MAX_SL = PAL::HPOS_MAX,
+            .MAX    = PAL::HPOS_MAX
+        },
+        .VBLANK = {
+            .MIN = PAL::VBLANK_MIN,
+            .MAX = PAL::VBLANK_MAX,
+            .CNT = PAL::VBLANK_CNT
+        }
+    },
 
-    .PAL.HPOS.CNT_LL = PAL::HPOS_CNT,
-    .PAL.HPOS.CNT_SL = PAL::HPOS_CNT,
-    .PAL.HPOS.MAX_LL = PAL::HPOS_MAX,
-    .PAL.HPOS.MAX_SL = PAL::HPOS_MAX,
-    .PAL.HPOS.CNT = PAL::HPOS_CNT,
-    .PAL.HPOS.MAX = PAL::HPOS_MAX,
-    
-    .PAL.VBLANK.MIN = PAL::VBLANK_MIN,
-    .PAL.VBLANK.MAX = PAL::VBLANK_MAX,
-    .PAL.VBLANK.CNT = PAL::VBLANK_CNT,
+    .NTSC = {
+        .FREQUENCY = {
+            .CLK = NTSC::CLK_FREQUENCY,
+            .DMA = NTSC::DMA_FREQUENCY,
+            .CPU = NTSC::CPU_FREQUENCY
+        },
+        .VPOS = {
+            .CNT_LF = NTSC::VPOS_CNT_LF,
+            .CNT_SF = NTSC::VPOS_CNT_SF,
+            .CNT    = NTSC::VPOS_CNT,
+            .MAX_LF = NTSC::VPOS_MAX_LF,
+            .MAX_SF = NTSC::VPOS_MAX_SF,
+            .MAX    = NTSC::VPOS_MAX
+        },
+        .HPOS = {
+            .CNT_LL = NTSC::HPOS_CNT_LL,
+            .CNT_SL = NTSC::HPOS_CNT_SL,
+            .CNT    = NTSC::HPOS_CNT,
+            .MAX_LL = NTSC::HPOS_MAX_LL,
+            .MAX_SL = NTSC::HPOS_MAX_SL,
+            .MAX    = NTSC::HPOS_MAX
+        },
+        .VBLANK = {
+            .MIN = NTSC::VBLANK_MIN,
+            .MAX = NTSC::VBLANK_MAX,
+            .CNT = NTSC::VBLANK_CNT
+        }
+    },
 
-    .NTSC.FREQUENCY.CLK = NTSC::CLK_FREQUENCY,
-    .NTSC.FREQUENCY.DMA = NTSC::DMA_FREQUENCY,
-    .NTSC.FREQUENCY.CPU = NTSC::CPU_FREQUENCY,
+    .VPOS = {
+        .CNT = VPOS_CNT,
+        .MAX = VPOS_MAX
+    },
 
-    .NTSC.VPOS.CNT_LF = NTSC::VPOS_CNT_LF,
-    .NTSC.VPOS.CNT_SF = NTSC::VPOS_CNT_SF,
-    .NTSC.VPOS.CNT = NTSC::VPOS_CNT,
-    .NTSC.VPOS.MAX_LF = NTSC::VPOS_MAX_LF,
-    .NTSC.VPOS.MAX_SF = NTSC::VPOS_MAX_SF,
-    .NTSC.VPOS.MAX = NTSC::VPOS_MAX,
-    
-    .NTSC.HPOS.CNT_LL = NTSC::HPOS_CNT_LL,
-    .NTSC.HPOS.CNT_SL = NTSC::HPOS_CNT_SL,
-    .NTSC.HPOS.MAX_LL = NTSC::HPOS_MAX_LL,
-    .NTSC.HPOS.MAX_SL = NTSC::HPOS_MAX_SL,
-    .NTSC.HPOS.CNT = NTSC::HPOS_CNT,
-    .NTSC.HPOS.MAX = NTSC::HPOS_MAX,
-    
-    .NTSC.VBLANK.MIN = NTSC::VBLANK_MIN,
-    .NTSC.VBLANK.MAX = NTSC::VBLANK_MAX,
-    .NTSC.VBLANK.CNT = NTSC::VBLANK_CNT,
-    
-    .VPOS.MAX = VPOS_MAX,
-    .VPOS.CNT = VPOS_CNT,
+    .HPOS = {
+        .CNT = HPOS_CNT,
+        .MAX = HPOS_MAX
+    },
 
-    .HPOS.MAX = HPOS_MAX,
-    .HPOS.CNT = HPOS_CNT,
-
-    .HBLANK.CNT = HBLANK_CNT,
-    .HBLANK.MIN = HBLANK_MIN,
-    .HBLANK.MAX = HBLANK_MAX,
+    .HBLANK = {
+        .MIN = HBLANK_MIN,
+        .MAX = HBLANK_MAX,
+        .CNT = HBLANK_CNT
+    },
 
     .VPIXELS = VPIXELS,
     .HPIXELS = HPIXELS,
-    .PIXELS = PIXELS,
-    
-    .HDR.C_MIN = HDR_C_MIN,
-    .HDR.C_MAX = HDR_C_MAX,
-    .HDR.H_MIN = HDR_H_MIN,
-    .HDR.H_MAX = HDR_H_MAX,
-    .HDR.S_MIN = HDR_S_MIN,
-    .HDR.S_MAX = HDR_S_MAX,
+    .PIXELS  = PIXELS,
+
+    .HDR = {
+        .C_MIN = HDR_C_MIN,
+        .C_MAX = HDR_C_MAX,
+        .H_MIN = HDR_H_MIN,
+        .H_MAX = HDR_H_MAX,
+        .S_MIN = HDR_S_MIN,
+        .S_MAX = HDR_S_MAX
+    }
 };
 
 NSString *EventSlotName(EventSlot slot)
@@ -291,27 +376,27 @@ ImageInfo scan(const fs::path &url)
 
 - (void)setAt:(NSInteger)addr
 {
-    [self guards]->setAt((u32)addr);
+    [self guards]->setAtAsync((u32)addr);
 }
 
 - (void)remove:(NSInteger)nr
 {
-    [self guards]->remove(nr);
+    [self guards]->removeAsync(nr);
 }
 
 - (void)removeAt:(NSInteger)addr
 {
-    [self guards]->removeAt((u32)addr);
+    [self guards]->removeAtAsync((u32)addr);
 }
 
 - (void)removeAll
 {
-    return [self guards]->removeAll();
+    return [self guards]->removeAllAsync();
 }
 
 - (void)replace:(NSInteger)nr addr:(NSInteger)addr
 {
-    [self guards]->moveTo(nr, (u32)addr);
+    [self guards]->moveToAsync(nr, (u32)addr);
 }
 
 - (BOOL)isEnabled:(NSInteger)nr
@@ -340,22 +425,22 @@ ImageInfo scan(const fs::path &url)
 
 - (void)enable:(NSInteger)nr
 {
-    [self guards]->enable(nr);
+    [self guards]->enableAsync(nr);
 }
 
 - (void)enableAt:(NSInteger)addr
 {
-    [self guards]->enableAt((u32)addr);
+    [self guards]->enableAtAsync((u32)addr);
 }
 
 - (void)disable:(NSInteger)nr
 {
-    [self guards]->disable(nr);
+    [self guards]->disableAsync(nr);
 }
 
 - (void)disableAt:(NSInteger)addr
 {
-    [self guards]->disableAt((u32)addr);
+    [self guards]->disableAtAsync((u32)addr);
 }
 
 @end
@@ -391,58 +476,24 @@ ImageInfo scan(const fs::path &url)
     return [self cpu]->debugger.clearLog();
 }
 
-- (NSString *)disassembleRecordedInstr:(NSInteger)i length:(NSInteger *)len
+- (NSString *)disassemble:(NSInteger)addr format:(NSString *)fmt length:(NSInteger *)len
 {
-    isize result;
-    const char *str = [self cpu]->debugger.disassembleRecordedInstr((int)i, &result);
-    *len = (NSInteger)result;
-    
-    return str ? @(str) : nullptr;
+    isize length = 0;
+
+    auto str = [self cpu]->debugger.disassemble((u32)addr, [fmt UTF8String], &length);
+    if (len) *len = (NSInteger)length;
+
+    return @(str.c_str());
 }
 
-- (NSString *)disassembleRecordedBytes:(NSInteger)i length:(NSInteger)len
+- (NSString *)disassembleRecorded:(NSInteger)nr format:(NSString *)fmt length:(NSInteger *)len
 {
-    const char *str = [self cpu]->debugger.disassembleRecordedWords(i, len);
-    return str ? @(str) : nullptr;
-}
+    isize length = 0;
 
-- (NSString *)disassembleRecordedFlags:(NSInteger)i
-{
-    const char *str = [self cpu]->debugger.disassembleRecordedFlags((int)i);
-    return str ? @(str) : nullptr;
-}
+    auto str = [self cpu]->debugger.disassembleRecorded(nr, [fmt UTF8String], &length);
+    if (len) *len = (NSInteger)length;
 
-- (NSString *)disassembleRecordedPC:(NSInteger)i
-{
-    const char *str = [self cpu]->debugger.disassembleRecordedPC((int)i);
-    return str ? @(str) : nullptr;
-}
-
-- (NSString *)disassembleWord:(NSInteger)value
-{
-    const char *str = [self cpu]->debugger.disassembleWord((u16)value);
-    return str ? @(str) : nullptr;
-}
-
-- (NSString *)disassembleAddr:(NSInteger)addr
-{
-    const char *str = [self cpu]->debugger.disassembleAddr((u32)addr);
-    return str ? @(str) : nullptr;
-}
-
-- (NSString *)disassembleInstr:(NSInteger)addr length:(NSInteger *)len
-{
-    isize result;
-    const char *str = [self cpu]->debugger.disassembleInstr((u32)addr, &result);
-    *len = result;
-    
-    return str ? @(str) : nullptr;
-}
-
-- (NSString *)disassembleWords:(NSInteger)addr length:(NSInteger)len
-{
-    const char *str = [self cpu]->debugger.disassembleWords((u32)addr, len);
-    return str ? @(str) : nullptr;
+    return @(str.c_str());
 }
 
 - (NSString *)vectorName:(NSInteger)nr
@@ -652,7 +703,7 @@ ImageInfo scan(const fs::path &url)
 
 - (AudioPortMetrics)stats
 {
-    return [self port]->getStats();
+    return [self port]->getMetrics();
 }
 
 - (NSInteger)copyMono:(float *)target size:(NSInteger)n
@@ -672,7 +723,9 @@ ImageInfo scan(const fs::path &url)
 
 - (void)drawWaveformL:(u32 *)buffer w:(NSInteger)w h:(NSInteger)h color:(u32)c
 {
-    [self port]->drawL(buffer, w, h, c);
+    // The core returns the highest amplitude, which is used to scale the next frame
+    if (maxAmpL <= 0) maxAmpL = 0.01f;
+    maxAmpL = [self port]->drawL(buffer, w, h, maxAmpL, c);
 }
 
 - (void)drawWaveformL:(u32 *)buffer size:(NSSize)size color:(u32)c
@@ -685,7 +738,8 @@ ImageInfo scan(const fs::path &url)
 
 - (void)drawWaveformR:(u32 *)buffer w:(NSInteger)w h:(NSInteger)h color:(u32)c
 {
-    [self port]->drawR(buffer, w, h, c);
+    if (maxAmpR <= 0) maxAmpR = 0.01f;
+    maxAmpR = [self port]->drawR(buffer, w, h, maxAmpR, c);
 }
 
 - (void)drawWaveformR:(u32 *)buffer size:(NSSize)size color:(u32)c
@@ -807,14 +861,14 @@ ImageInfo scan(const fs::path &url)
 // DMA Debugger
 //
 
-@implementation DmaDebuggerProxy
+@implementation XRayProxy
 
-- (DmaDebuggerAPI *)debugger
+- (XRayAPI *)debugger
 {
-    return (DmaDebuggerAPI *)obj;
+    return (XRayAPI *)obj;
 }
 
-- (DmaDebuggerInfo)info
+- (XRayInfo)info
 {
     return [self debugger]->getInfo();
 }
@@ -836,6 +890,16 @@ ImageInfo scan(const fs::path &url)
 - (LogicAnalyzerInfo)info
 {
     return [self la]->getInfo();
+}
+
+- (NSInteger)traceCount
+{
+    return [self la]->getTraceCount();
+}
+
+- (LogicAnalyzerSample)traceSample:(NSInteger)nr
+{
+    return [self la]->getTraceSample(nr);
 }
 
 @end
@@ -1082,6 +1146,11 @@ ImageInfo scan(const fs::path &url)
 
     *ptr = [self port]->getTexture(&inr, lof, prevlof);
     *nr = inr;
+}
+
+- (const u32 *)xrayTexture
+{
+    return [self port]->getXrayTexture();
 }
 
 - (void)innerArea:(NSInteger *)x1 x2:(NSInteger *)x2 y1:(NSInteger *)y1 y2:(NSInteger *)y2
@@ -1380,6 +1449,22 @@ ImageInfo scan(const fs::path &url)
     catch(Error &error) { [ex save:error]; }
 }
 
+- (NSURL *)url
+{
+    auto path = [self drive]->path();
+    return path.empty() ? nil : [NSURL fileURLWithPath:@(path.string().c_str())];
+}
+
+- (BOOL)needsPersisting
+{
+    return [self drive]->needsPersisting();
+}
+
+- (void)persist
+{
+    [self drive]->persist();
+}
+
 - (NSString *)readTrackBits:(NSInteger)track
 {
     return @([self drive]->readTrackBits(track).c_str());
@@ -1404,9 +1489,9 @@ ImageInfo scan(const fs::path &url)
     return [self controller]->getInfo();
 }
 
-- (HdcStats)stats
+- (HdcMetrics)stats
 {
-    return [self controller]->getStats();
+    return [self controller]->getMetrics();
 }
 
 @end
@@ -1728,8 +1813,7 @@ ImageInfo scan(const fs::path &url)
 
 -(NSString *)getText
 {
-    const char *str = [self shell]->text();
-    return str ? @(str) : nullptr;
+    return @([self shell]->text().c_str());
 }
 
 - (void)pressKey:(char)c
@@ -1749,13 +1833,13 @@ ImageInfo scan(const fs::path &url)
 
 - (void)executeScript:(NSURL *)url exception:(ExceptionWrapper *)ex
 {
-    try { [self shell]->execScript(fs::path(url.fileSystemRepresentation)); }
+    try { [self shell]->execScriptAsync(fs::path(url.fileSystemRepresentation)); }
     catch (std::exception &stdex) { [ex save:stdex]; }
 }
 
 - (void)executeString:(NSString *)str
 {
-    [self shell]->execScript(std::string([str UTF8String]));
+    [self shell]->execScriptAsync(std::string([str UTF8String]));
 }
 
 @end
@@ -1827,7 +1911,7 @@ ImageInfo scan(const fs::path &url)
 - (void)importFiles:(NSURL *)url exception:(ExceptionWrapper *)ex
 {
     try {
-        [self drive]->importFiles([url fileSystemRepresentation]);
+        [self drive]->importFolder([url fileSystemRepresentation]);
     } catch(Error &error) {
         [ex save:error];
     }
@@ -1886,6 +1970,29 @@ ImageInfo scan(const fs::path &url)
 {
     try { return [self drive]->writeToFile([url fileSystemRepresentation]); }
     catch(Error &error) { [ex save:error]; }
+}
+
+- (NSURL *)url
+{
+    auto path = [self drive]->path();
+    return path.empty() ? nil : [NSURL fileURLWithPath:@(path.string().c_str())];
+}
+
+- (void)loadIntoMemory:(ExceptionWrapper *)ex
+{
+    try { [self drive]->loadIntoMemory(); }
+    catch(Error &error) { [ex save:error]; }
+}
+
+- (void)saveAs:(NSURL *)url exception:(ExceptionWrapper *)ex
+{
+    try { [self drive]->saveAs([url fileSystemRepresentation]); }
+    catch(Error &error) { [ex save:error]; }
+}
+
+- (void)persist
+{
+    [self drive]->persist();
 }
 
 @end
@@ -2079,7 +2186,7 @@ ImageInfo scan(const fs::path &url)
 
 - (NSInteger)writeToFile:(NSURL *)path exception:(ExceptionWrapper *)ex
 {
-    try { return [self file]->writeToFile([path fileSystemRepresentation]); }
+    try { return [self file]->copy([path fileSystemRepresentation]); }
     catch(Error &error) { [ex save:error]; return 0; }
 }
 
@@ -2141,7 +2248,7 @@ ImageInfo scan(const fs::path &url)
 - (NSString *)asciidump:(NSInteger)b offset:(NSInteger)offset len:(NSInteger)len
 {
     string result;
-    auto p = [self file]->data.ptr + b * [self bsize] + offset;
+    auto p = [self file]->byteView(b * [self bsize] + offset, len).data();
 
     for (isize i = 0; i < len; i++) {
         result += isprint(int(p[i])) ? char(p[i]) : '.';
@@ -2182,8 +2289,8 @@ ImageInfo scan(const fs::path &url)
                        format:(ImageFormat)fmt
                     exception:(ExceptionWrapper *)ex
 {
-    auto drive = (FloppyDriveAPI *)proxy->obj;
-    try { return [self make: drive->drive->exportDisk(fmt).release()]; }
+    auto &drive = ((VAmiga *)proxy->emu)->getFloppyDrive([proxy info].nr);
+    try { return [self make: drive.exportDisk(fmt).release()]; }
     catch(Error &error) { [ex save:error]; return nil; }
 }
 
@@ -2244,8 +2351,8 @@ ImageInfo scan(const fs::path &url)
                        format:(ImageFormat)fmt
                     exception:(ExceptionWrapper *)ex
 {
-    auto drive = (HardDriveAPI *)proxy->obj;
-    try { return [self make: drive->drive->exportDisk(fmt).release()]; }
+    auto &drive = ((VAmiga *)proxy->emu)->getHardDrive([proxy info].nr);
+    try { return [self make: drive.exportDisk(fmt).release()]; }
     catch(Error &error) { [ex save:error]; return nil; }
 }
 
@@ -2338,9 +2445,9 @@ ImageInfo scan(const fs::path &url)
     catch(Error &error) { [ex save:error]; }
 }
 
-- (void)saveSnapshotToUrl:(NSURL *)url exception:(ExceptionWrapper *)ex
+- (void)saveSnapshotToUrl:(NSURL *)url compressor:(Compressor)c exception:(ExceptionWrapper *)ex
 {
-    try { [self amiga]->saveSnapshot([url fileSystemRepresentation]); }
+    try { [self amiga]->saveSnapshot([url fileSystemRepresentation], c); }
     catch(Error &error) { [ex save:error]; }
 }
 
@@ -2356,9 +2463,28 @@ ImageInfo scan(const fs::path &url)
     catch(Error &error) { [ex save:error]; }
 }
 
-- (BOOL)getMessage:(Message *)msg
+- (void)saveWorkspaceAsync:(NSURL *)url
 {
-    return [self amiga]->getMsg(*msg);
+    [self amiga]->saveWorkspaceAsync([url fileSystemRepresentation]);
+}
+
+- (void)saveSnapshotAsync:(NSURL *)url compressor:(Compressor)c
+{
+    [self amiga]->saveSnapshotAsync([url fileSystemRepresentation], c);
+}
+
+- (BOOL)getMessage:(Message *)msg exception:(ExceptionWrapper *)ex
+{
+    std::exception_ptr exception;
+
+    if (![self amiga]->getMsg(*msg, exception)) return NO;
+
+    if (exception) {
+        try { std::rethrow_exception(exception); }
+        catch (const std::exception &e) { [ex save:e]; }
+        catch (...) { ex.fault = 666; ex.what = @"Unknown error"; }
+    }
+    return YES;
 }
 
 @end
@@ -2369,6 +2495,11 @@ ImageInfo scan(const fs::path &url)
 //
 
 @implementation EmulatorProxy
+
++ (NSString *)keyForOption:(NSInteger)opt
+{
+    return @(OptEnum::key(Opt(opt)));
+}
 
 @synthesize audioPort;
 @synthesize agnus;
@@ -2388,7 +2519,7 @@ ImageInfo scan(const fs::path &url)
 @synthesize df2;
 @synthesize df3;
 @synthesize diskController;
-@synthesize dmaDebugger;
+@synthesize xray;
 @synthesize hd0;
 @synthesize hd1;
 @synthesize hd2;
@@ -2425,23 +2556,31 @@ ImageInfo scan(const fs::path &url)
     controlPort1 = [[ControlPortProxy alloc] initWith:&vamiga->controlPort1];
     controlPort2 = [[ControlPortProxy alloc] initWith:&vamiga->controlPort2];
     copper = [[CopperProxy alloc] initWith:&vamiga->agnus.copper];
-    copperBreakpoints = [[GuardsProxy alloc] initWith:&vamiga->copperBreakpoints];
+    copperBreakpoints = [[GuardsProxy alloc] initWith:&vamiga->agnus.copper.breakpoints];
     cpu = [[CPUProxy alloc] initWith:&vamiga->cpu];
     denise = [[DeniseProxy alloc] initWith:&vamiga->denise];
     diskController = [[DiskControllerProxy alloc] initWith:&vamiga->paula.diskController];
-    dmaDebugger = [[DmaDebuggerProxy alloc] initWith:&vamiga->agnus.dmaDebugger];
+    xray = [[XRayProxy alloc] initWith:&vamiga->agnus.xray];
     df0 = [[FloppyDriveProxy alloc] initWith:&vamiga->df0];
+    df0->emu = vamiga;
     df1 = [[FloppyDriveProxy alloc] initWith:&vamiga->df1];
+    df1->emu = vamiga;
     df2 = [[FloppyDriveProxy alloc] initWith:&vamiga->df2];
+    df2->emu = vamiga;
     df3 = [[FloppyDriveProxy alloc] initWith:&vamiga->df3];
+    df3->emu = vamiga;
     hd0 = [[HardDriveProxy alloc] initWith:&vamiga->hd0];
+    hd0->emu = vamiga;
     hd1 = [[HardDriveProxy alloc] initWith:&vamiga->hd1];
+    hd1->emu = vamiga;
     hd2 = [[HardDriveProxy alloc] initWith:&vamiga->hd2];
+    hd2->emu = vamiga;
     hd3 = [[HardDriveProxy alloc] initWith:&vamiga->hd3];
+    hd3->emu = vamiga;
     keyboard = [[KeyboardProxy alloc] initWith:&vamiga->keyboard];
     logicAnalyzer = [[LogicAnalyzerProxy alloc] initWith:&vamiga->agnus.logicAnalyzer];
     mem = [[MemProxy alloc] initWith:&vamiga->mem];
-    midiManager = [[MidiManagerProxy alloc] initWith:&vamiga->amiga.amiga->midiManager];
+    midiManager = [[MidiManagerProxy alloc] initWith:&vamiga->getAmiga().midiManager];
     paula = [[PaulaProxy alloc] initWith:&vamiga->paula];
     retroShell = [[RetroShellProxy alloc] initWith:&vamiga->retroShell];
     rtc = [[RtcProxy alloc] initWith:&vamiga->rtc];
@@ -2542,22 +2681,30 @@ ImageInfo scan(const fs::path &url)
 
 - (void)stepInto
 {
-    [self emu]->stepInto();
+    // Stepping is only possible if the emulator is not running. The GUI
+    // validates this, so a rejected request is ignored here
+    try { [self emu]->stepInto(); } catch (Error &) { }
 }
 
 - (void)stepOver
 {
-    [self emu]->stepOver();
+    // Stepping is only possible if the emulator is not running. The GUI
+    // validates this, so a rejected request is ignored here
+    try { [self emu]->stepOver(); } catch (Error &) { }
 }
 
 - (void)finishLine
 {
-    [self emu]->finishLine();
+    // Stepping is only possible if the emulator is not running. The GUI
+    // validates this, so a rejected request is ignored here
+    try { [self emu]->finishLine(); } catch (Error &) { }
 }
 
 - (void)finishFrame
 {
-    [self emu]->finishFrame();
+    // Stepping is only possible if the emulator is not running. The GUI
+    // validates this, so a rejected request is ignored here
+    try { [self emu]->finishFrame(); } catch (Error &) { }
 }
 
 - (void)launch:(ExceptionWrapper *)ex
@@ -2566,9 +2713,12 @@ ImageInfo scan(const fs::path &url)
     catch(Error &error) { [ex save:error]; }
 }
 
-- (void)launch:(const void *)listener function:(Callback *)func exception:(ExceptionWrapper *)ex
+- (void)launch:(id<MessageListener>)listener exception:(ExceptionWrapper *)ex
 {
-    try { [self emu]->launch(listener, func); }
+    messageBridge = [MessageBridge new];
+    messageBridge.listener = listener;
+
+    try { [self emu]->launch((__bridge const void *)messageBridge, forwardMessage); }
     catch(Error &error) { [ex save:error]; }
 }
 
@@ -2587,101 +2737,101 @@ ImageInfo scan(const fs::path &url)
     return [self emu]->get(opt, (long)id);
 }
 
-- (BOOL)set:(Opt)opt value:(NSInteger)val
+- (BOOL)setAsync:(Opt)opt value:(NSInteger)val
 {
     try {
-        [self emu]->set(opt, val);
+        [self emu]->setAsync(opt, val);
         return true;
     } catch(Error &exception) {
         return false;
     }
 }
 
-- (BOOL)set:(Opt)opt enable:(BOOL)val
+- (BOOL)setAsync:(Opt)opt enable:(BOOL)val
 {
     try {
-        [self emu]->set(opt, val ? 1 : 0);
+        [self emu]->setAsync(opt, val ? 1 : 0);
         return true;
     } catch(Error &exception) {
         return false;
     }
 }
 
-- (BOOL)set:(Opt)opt id:(NSInteger)id value:(NSInteger)val
+- (BOOL)setAsync:(Opt)opt id:(NSInteger)id value:(NSInteger)val
 {
     try {
-        [self emu]->set(opt, val, id);
+        [self emu]->setAsync(opt, val, id);
         return true;
     } catch(Error &exception) {
         return false;
     }
 }
 
-- (BOOL)set:(Opt)opt id:(NSInteger)id enable:(BOOL)val
+- (BOOL)setAsync:(Opt)opt id:(NSInteger)id enable:(BOOL)val
 {
     try {
-        [self emu]->set(opt, val ? 1 : 0, id);
+        [self emu]->setAsync(opt, val ? 1 : 0, id);
         return true;
     } catch(Error &exception) {
         return false;
     }
 }
 
-- (BOOL)set:(Opt)opt drive:(NSInteger)id value:(NSInteger)val
+- (BOOL)setAsync:(Opt)opt drive:(NSInteger)id value:(NSInteger)val
 {
     try {
-        [self emu]->set(opt, val, (long)id);
+        [self emu]->setAsync(opt, val, (long)id);
         return true;
     } catch(Error &exception) {
         return false;
     }
 }
 
-- (BOOL)set:(Opt)opt drive:(NSInteger)id enable:(BOOL)val
+- (BOOL)setAsync:(Opt)opt drive:(NSInteger)id enable:(BOOL)val
 {
     try {
-        [self emu]->set(opt, val ? 1 : 0, (long)id);
+        [self emu]->setAsync(opt, val ? 1 : 0, (long)id);
         return true;
     } catch(Error &exception) {
         return false;
     }
 }
 
-- (void)hardReset
+- (void)hardResetAsync
 {
-    [self emu]->hardReset();
+    [self emu]->hardResetAsync();
 }
 
-- (void)softReset
+- (void)softResetAsync
 {
-    [self emu]->softReset();
+    [self emu]->softResetAsync();
 }
 
-- (void)isReady:(ExceptionWrapper *)ex
+- (void)checkReady:(ExceptionWrapper *)ex
 {
-    try { [self emu]->isReady(); }
+    try { [self emu]->checkReady(); }
     catch(Error &error) { [ex save:error]; }
 }
 
-- (void)powerOn
+- (void)powerOnAsync
 {
-    [self emu]->powerOn();
+    [self emu]->powerOnAsync();
 }
 
-- (void)powerOff
+- (void)powerOffAsync
 {
-    [self emu]->powerOff();
+    [self emu]->powerOffAsync();
 }
 
-- (void)run:(ExceptionWrapper *)ex
+- (void)runAsync:(ExceptionWrapper *)ex
 {
-    try { [self emu]->run(); }
+    try { [self emu]->runAsync(); }
     catch(Error &error) { [ex save:error]; }
 }
 
-- (void)pause
+- (void)pauseAsync
 {
-    [self emu]->pause();
+    [self emu]->pauseAsync();
 }
 
 - (void)halt
@@ -2699,44 +2849,44 @@ ImageInfo scan(const fs::path &url)
     [self emu]->resume();
 }
 
-- (void)warpOn
+- (void)warpOnAsync
 {
-    [self emu]->warpOn();
+    [self emu]->warpOnAsync(0);
 }
 
-- (void)warpOn:(NSInteger)source
+- (void)warpOnAsync:(NSInteger)source
 {
-    [self emu]->warpOn(source);
+    [self emu]->warpOnAsync(source);
 }
 
-- (void)warpOff
+- (void)warpOffAsync
 {
-    [self emu]->warpOff();
+    [self emu]->warpOffAsync(0);
 }
 
-- (void)warpOff:(NSInteger)source
+- (void)warpOffAsync:(NSInteger)source
 {
-    [self emu]->warpOff(source);
+    [self emu]->warpOffAsync(source);
 }
 
-- (void)trackOn
+- (void)trackOnAsync
 {
-    [self emu]->trackOn();
+    [self emu]->trackOnAsync(0);
 }
 
-- (void)trackOn:(NSInteger)source
+- (void)trackOnAsync:(NSInteger)source
 {
-    [self emu]->trackOn(source);
+    [self emu]->trackOnAsync(source);
 }
 
-- (void)trackOff
+- (void)trackOffAsync
 {
-    [self emu]->trackOff();
+    [self emu]->trackOffAsync(0);
 }
 
-- (void)trackOff:(NSInteger)source
+- (void)trackOffAsync:(NSInteger)source
 {
-    [self emu]->trackOff(source);
+    [self emu]->trackOffAsync(source);
 }
 
 - (void)wakeUp
@@ -2750,34 +2900,34 @@ ImageInfo scan(const fs::path &url)
     catch(Error &error) { [ex save:error]; }
 }
 
-- (void)put:(Cmd)type
+- (void)putAsync:(Cmd)type
 {
-    [self emu]->put(type, 0);
+    [self emu]->putAsync(type, 0);
 }
 
-- (void)put:(Cmd)type value:(NSInteger)value
+- (void)putAsync:(Cmd)type value:(NSInteger)value
 {
-    [self emu]->put(type, value);
+    [self emu]->putAsync(type, value);
 }
 
-- (void)put:(Cmd)type value:(NSInteger)value value2:(NSInteger)value2
+- (void)putAsync:(Cmd)type value:(NSInteger)value value2:(NSInteger)value2
 {
-    [self emu]->put(type, value, value2);
+    [self emu]->putAsync(type, value, value2);
 }
 
-- (void)put:(Cmd)type key:(KeyCmd)cmd
+- (void)putAsync:(Cmd)type key:(KeyCmd)cmd
 {
-    [self emu]->put(type, cmd);
+    [self emu]->putAsync(type, cmd);
 }
 
-- (void)put:(Cmd)type coord:(CoordCmd)cmd
+- (void)putAsync:(Cmd)type coord:(CoordCmd)cmd
 {
-    [self emu]->put(type, cmd);
+    [self emu]->putAsync(type, cmd);
 }
 
-- (void)put:(Cmd)type action:(GamePadCmd)cmd
+- (void)putAsync:(Cmd)type action:(GamePadCmd)cmd
 {
-    [self emu]->put(type, cmd);
+    [self emu]->putAsync(type, cmd);
 }
 
 @end

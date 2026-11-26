@@ -248,6 +248,11 @@ public:
     void setModificationFlag(bool value) override;
     void setProtectionFlag(bool value) override;
 
+    // Floppy disks always live in memory, so there is no file to go back to
+    fs::path getPath() const override { return {}; }
+    bool needsPersisting() const override { return false; }
+    void persist() override { }
+
 
     //
     // Methods from LinearDevice
@@ -427,6 +432,10 @@ public:
     // Replaces the current disk with a factory-fresh disk
     void insertNew(amiga::FSFormat fs, amiga::BootBlockId bb,
                    string name, const fs::path &path = {});
+
+    // Same as insertNew(), but a failure is only thrown, not sent to the GUI
+    void insertNewUnreported(amiga::FSFormat fs, amiga::BootBlockId bb,
+                             string name, const fs::path &path = {});
 
 private:
     

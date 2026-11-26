@@ -10,8 +10,10 @@
 #pragma once
 
 #include "MemoryTypes.h"
+#include "utl/support/Bits.h"
 #include "MemoryDebugger.h"
 #include "RomFileTypes.h"
+#include "MoiraTypes.h"
 #include "utl/storage.h"
 #include "utl/wrappers.h"
 
@@ -51,10 +53,12 @@ assert((x) >= 0xE80000 && (x) <= 0xE8FFFF);
 // Reads a value from Chip RAM in big endian format
 #define READ_CHIP_8(x)      R8BE (chip + ((x) & chipMask))
 #define READ_CHIP_16(x)     R16BE(chip + ((x) & chipMask))
+#define READ_CHIP_32(x)     R32BE(chip + ((x) & chipMask))
 
 // Reads a value from Fast RAM in big endian format
 #define READ_FAST_8(x)      R8BE (fast + ((x) - FAST_RAM_STRT))
 #define READ_FAST_16(x)     R16BE(fast + ((x) - FAST_RAM_STRT))
+#define READ_FAST_32(x)     R32BE(fast + ((x) - FAST_RAM_STRT))
 
 // Reads a value from Slow RAM in big endian format
 #define READ_SLOW_8(x)      R8BE (slow + ((x) - SLOW_RAM_STRT))
@@ -63,6 +67,7 @@ assert((x) >= 0xE80000 && (x) <= 0xE8FFFF);
 // Reads a value from Boot ROM or Kickstart ROM in big endian format
 #define READ_ROM_8(x)       R8BE (rom + ((x) & romMask))
 #define READ_ROM_16(x)      R16BE(rom + ((x) & romMask))
+#define READ_ROM_32(x)      R32BE(rom + ((x) & romMask))
 
 // Reads a value from Kickstart WOM in big endian format
 #define READ_WOM_8(x)       R8BE (wom + ((x) & womMask))
@@ -71,6 +76,7 @@ assert((x) >= 0xE80000 && (x) <= 0xE8FFFF);
 // Reads a value from Extended ROM in big endian format
 #define READ_EXT_8(x)       R8BE (ext + ((x) & extMask))
 #define READ_EXT_16(x)      R16BE(ext + ((x) & extMask))
+#define READ_EXT_32(x)      R32BE(ext + ((x) & extMask))
 
 //
 // Writing
@@ -79,26 +85,26 @@ assert((x) >= 0xE80000 && (x) <= 0xE8FFFF);
 // Writes a value into Chip RAM in big endian format
 #define WRITE_CHIP_8(x,y)   W8BE (chip + ((x) & chipMask), (y))
 #define WRITE_CHIP_16(x,y)  W16BE(chip + ((x) & chipMask), (y))
+#define WRITE_CHIP_32(x,y)  W32BE(chip + ((x) & chipMask), (y))
 
 // Writes a value into Fast RAM in big endian format
 #define WRITE_FAST_8(x,y)   W8BE (fast + ((x) - FAST_RAM_STRT), (y))
 #define WRITE_FAST_16(x,y)  W16BE(fast + ((x) - FAST_RAM_STRT), (y))
+#define WRITE_FAST_32(x,y)  W32BE(fast + ((x) - FAST_RAM_STRT), (y))
 
 // Writes a value into Slow RAM in big endian format
 #define WRITE_SLOW_8(x,y)   W8BE (slow + ((x) - SLOW_RAM_STRT), (y))
 #define WRITE_SLOW_16(x,y)  W16BE(slow + ((x) - SLOW_RAM_STRT), (y))
 
-// Writes a value into Boot ROM or Kickstart ROM in big endian format
-#define WRITE_ROM_8(x,y)    W8BE (rom + ((x) & romMask), (y))
-#define WRITE_ROM_16(x,y)   W16BE(rom + ((x) & romMask), (y))
-
-// Writes a value into Kickstart WOM in big endian format
-#define WRITE_WOM_8(x,y)    W8BE (wom + ((x) & womMask), (y))
-#define WRITE_WOM_16(x,y)   W16BE(wom + ((x) & womMask), (y))
-
-// Writes a value into Extended ROM in big endian format
-#define WRITE_EXT_8(x,y)    W8BE (ext + ((x) & extMask), (y))
-#define WRITE_EXT_16(x,y)   W16BE(ext + ((x) & extMask), (y))
+/* Writes a value into Boot ROM, Kickstart ROM, Kickstart WOM or Extended ROM
+ * in big endian format. Each write invalidates the cached Rom traits.
+ */
+#define WRITE_ROM_8(x,y)    { W8BE (rom + ((x) & romMask), (y)); romTraits.invalidate(); }
+#define WRITE_ROM_16(x,y)   { W16BE(rom + ((x) & romMask), (y)); romTraits.invalidate(); }
+#define WRITE_WOM_8(x,y)    { W8BE (wom + ((x) & womMask), (y)); womTraits.invalidate(); }
+#define WRITE_WOM_16(x,y)   { W16BE(wom + ((x) & womMask), (y)); womTraits.invalidate(); }
+#define WRITE_EXT_8(x,y)    { W8BE (ext + ((x) & extMask), (y)); extTraits.invalidate(); }
+#define WRITE_EXT_16(x,y)   { W16BE(ext + ((x) & extMask), (y)); extTraits.invalidate(); }
 
 
 class Memory final : public SubComponent {
@@ -113,16 +119,17 @@ class Memory final : public SubComponent {
 
     Options options = {
 
+        Opt::MEM_BUS_WIDTH,
         Opt::MEM_CHIP_RAM,
         Opt::MEM_SLOW_RAM,
         Opt::MEM_FAST_RAM,
         Opt::MEM_EXT_START,
-        Opt::MEM_SAVE_ROMS,
         Opt::MEM_SLOW_RAM_DELAY,
         Opt::MEM_SLOW_RAM_MIRROR,
         Opt::MEM_BANKMAP,
         Opt::MEM_UNMAPPING_TYPE,
-        Opt::MEM_RAM_INIT_PATTERN
+        Opt::MEM_RAM_INIT_PATTERN,
+        Opt::MEM_SAVE_ROMS
     };
 
     // Current configuration
@@ -205,6 +212,11 @@ public:
     u32 extMask = 0;
     u32 chipMask = 0;
 
+    // Traits of the installed Roms
+    utl::Backed<RomTraits> romTraits;
+    utl::Backed<RomTraits> womTraits;
+    utl::Backed<RomTraits> extTraits;
+
     /* Indicates if the Kickstart Wom is writable. If an Amiga 1000 Boot Rom is
      * installed, a Kickstart WOM (Write Once Memory) is added automatically.
      * On startup, the WOM is unlocked which means that it is writable. During
@@ -255,6 +267,11 @@ public:
         CLONE(chipMask)
 
         CLONE(config)
+
+        // The cloned memory has new content
+        romTraits.invalidate();
+        womTraits.invalidate();
+        extTraits.invalidate();
         
         return *this;
     }
@@ -352,7 +369,7 @@ public:
     
 private:
 
-    void _isReady() const override;
+    void _checkReady() const override;
 
 
     //
@@ -412,10 +429,10 @@ private:
 public:
 
     // Queries ROM information
-    static const RomTraits &getRomTraits(u32 crc);
-    const RomTraits &getRomTraits() const;
-    const RomTraits &getWomTraits() const;
-    const RomTraits &getExtTraits() const;
+    static RomTraits getRomTraits(u32 crc);
+    RomTraits getRomTraits() const;
+    RomTraits getWomTraits() const;
+    RomTraits getExtTraits() const;
 
     // Computes a CRC-32 checksum
     u32 romFingerprint() const;
@@ -429,9 +446,9 @@ public:
     bool hasExt() const { return ext != nullptr; }
 
     // Erases an installed Rom
-    void eraseRom() { std::memset(rom, 0, config.romSize); }
-    void eraseWom() { std::memset(wom, 0, config.womSize); }
-    void eraseExt() { std::memset(ext, 0, config.extSize); }
+    void eraseRom() { std::memset(rom, 0, config.romSize); romTraits.invalidate(); }
+    void eraseWom() { std::memset(wom, 0, config.womSize); womTraits.invalidate(); }
+    void eraseExt() { std::memset(ext, 0, config.extSize); extTraits.invalidate(); }
     
     // Installs a Boot Rom or Kickstart Rom
     void loadRom(class RomFile &file);
@@ -493,11 +510,13 @@ public:
 
     template <Accessor acc, MemSrc src> u8 peek8(u32 addr);
     template <Accessor acc, MemSrc src> u16 peek16(u32 addr);
+    template <Accessor acc, MemSrc src> u32 peek32(u32 addr);
     template <Accessor acc, MemSrc src> u8 spypeek8(u32 addr) const;
     template <Accessor acc, MemSrc src> u16 spypeek16(u32 addr) const;
     template <Accessor acc, MemSrc src> u32 spypeek32(u32 addr) const;
     template <Accessor acc> u8 peek8(u32 addr);
     template <Accessor acc> u16 peek16(u32 addr);
+    template <Accessor acc> u32 peek32(u32 addr);
     template <Accessor acc> u8 spypeek8(u32 addr) const;
     template <Accessor acc> u16 spypeek16(u32 addr) const;
     template <Accessor acc> u32 spypeek32(u32 addr) const;
@@ -505,10 +524,15 @@ public:
 
     template <Accessor acc, MemSrc src> void poke8(u32 addr, u8 value);
     template <Accessor acc, MemSrc src> void poke16(u32 addr, u16 value);
+    template <Accessor acc, MemSrc src> void poke32(u32 addr, u32 value);
     template <Accessor acc> void poke8(u32 addr, u8 value);
     template <Accessor acc> void poke16(u32 addr, u16 value);
-    
+    template <Accessor acc> void poke32(u32 addr, u32 value);
 
+    // Returns the DSACK bits the CPU sees at the given address
+    u8 dsack(u32 addr) const;
+
+    
     //
     // Accessing the CIA space
     //
@@ -555,7 +579,7 @@ public:
     void patch(u32 addr, u8 value);
     void patch(u32 addr, u16 value);
     void patch(u32 addr, u32 value);
-    void patch(u32 addr, u8 *buf, isize len);
+    void patch(u32 addr, const u8 *buf, isize len);
 
 
     //

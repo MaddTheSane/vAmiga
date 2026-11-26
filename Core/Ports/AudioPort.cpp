@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "AudioPort.h"
 #include "Emulator.h"
 #include "CIA.h"
@@ -76,14 +76,17 @@ AudioPort::_dump(Category category, std::ostream &os) const
         os << tab("Channel 3 pan");
         os << flt(pan[3]) << std::endl;
         os << tab("Sample rate");
-        os << flt(sampleRate) << " Hz" << std::endl;
+        os << flt(double(sampleRate)) << " Hz" << std::endl;
     }
 }
 
 void
 AudioPort::_didReset(bool hard)
 {
-    stats = { };
+    {   utl::AutoMutex _audioLock(stream.mutex);
+
+        stats = { };
+    }
     for (isize i = 0; i < 4; i++) sampler[i].reset();
     clear();
 }
@@ -135,7 +138,7 @@ AudioPort::_unfocus()
 void
 AudioPort::clear()
 {
-    loginfo(AUDBUF_DEBUG, "Clearing the audio sample buffer\n");
+    logmsg(LOG_AUDBUF, "Clearing the audio sample buffer\n");
 
     // Wipe out the ringbuffer
     stream.wipeOut();
@@ -190,8 +193,8 @@ AudioPort::checkOption(Opt opt, i64 value)
 
         case Opt::AUD_BUFFER_SIZE:
 
-            if (value < 512 || value > 65536) {
-                throw CoreError(CoreError::OPT_INV_ARG, "512 ... 65536");
+            if (value < 4096 || value > 65536) {
+                throw CoreError(CoreError::OPT_INV_ARG, "4096 ... 65536");
             }
             return;
             
@@ -279,16 +282,19 @@ AudioPort::setOption(Opt option, i64 value)
 void
 AudioPort::setSampleRate(double hz)
 {
+    // The audio filter is in use while samples are synthesized
+    utl::AutoMutex _audioLock(stream.mutex);
+
     // Set the sample rate or get it from the detector if none is provided
     if (hz != 0.0) {
 
         sampleRate = hz;
-        logdebug(AUD_DEBUG, "setSampleRate(%.2f)\n", sampleRate);
+        logmsg(LOG_AUD, "setSampleRate(%.2f)\n", double(sampleRate));
 
     } else {
 
         sampleRate = detector.sampleRate();
-        logdebug(AUD_DEBUG, "setSampleRate(%.2f) (predicted)\n", sampleRate);
+        logmsg(LOG_AUD, "setSampleRate(%.2f) (predicted)\n", double(sampleRate));
     }
 
     // Inform the audio filter about the new sample rate
@@ -308,6 +314,9 @@ AudioPort::cacheInfo() const
 AudioPortMetrics
 AudioPort::cacheMetrics() const
 {
+    // The statistics are also updated by the audio thread
+    utl::AutoMutex _audioLock(stream.mutex);
+
     AudioPortMetrics result = stats;
 
     result.fillLevel = stream.fillLevel();
@@ -388,8 +397,8 @@ AudioPort::updateSampleRateCorrection()
     // Smooth it out
     sampleRateCorrection = (sampleRateCorrection * 0.75) + (correction * 0.25);
     
-    loginfo(AUDBUF_DEBUG, "ASR correction: %.0f Hz (fill: %.2f)\n",
-          sampleRateCorrection, stream.fillLevel());
+    logmsg(LOG_AUDBUF, "ASR correction: %.0f Hz (fill: %.2f)\n",
+          double(sampleRateCorrection), stream.fillLevel());
 }
 
 void
@@ -512,11 +521,11 @@ AudioPort::handleBufferUnderflow()
     if (emulator.isRunning() && !emulator.isWarping()) {
 
         stats.bufferUnderflows++;
-        loginfo(AUDBUF_DEBUG, "Audio buffer underflow after %f seconds\n", elapsedTime.asSeconds());
+        logmsg(LOG_AUDBUF, "Audio buffer underflow after %f seconds\n", elapsedTime.asSeconds());
 
         // Adjust the sample rate
         setSampleRate(double(host.getConfig().sampleRate));
-        loginfo(AUDBUF_DEBUG, "New sample rate = %.2f\n", sampleRate);
+        logmsg(LOG_AUDBUF, "New sample rate = %.2f\n", double(sampleRate));
 
         // Inform the GUI
         msgQueue.put(Msg::AUDBUF_UNDERFLOW, elapsedTime.asMilliseconds());
@@ -537,11 +546,11 @@ AudioPort::handleBufferOverflow()
     if (emulator.isRunning() && !emulator.isWarping()) {
 
         stats.bufferOverflows++;
-        loginfo(AUDBUF_DEBUG, "Audio buffer overflow after %f seconds\n", elapsedTime.asSeconds());
+        logmsg(LOG_AUDBUF, "Audio buffer overflow after %f seconds\n", elapsedTime.asSeconds());
 
         // Adjust the sample rate
         setSampleRate(double(host.getConfig().sampleRate));
-        loginfo(AUDBUF_DEBUG, "New sample rate = %.2f\n", sampleRate);
+        logmsg(LOG_AUDBUF, "New sample rate = %.2f\n", double(sampleRate));
 
         // Inform the GUI
         msgQueue.put(Msg::AUDBUF_OVERFLOW, elapsedTime.asMilliseconds());
@@ -551,12 +560,18 @@ AudioPort::handleBufferOverflow()
 void
 AudioPort::ignoreNextUnderOrOverflow()
 {
+    utl::AutoMutex _audioLock(stream.mutex);
     lastAlignment = utl::Time::now();
 }
 
 isize
 AudioPort::copyMono(float *buffer, isize n)
 {
+    /* This function runs on the audio thread. The emulator thread synthesizes
+     * samples and adjusts the sample rate under the same lock.
+     */
+    utl::AutoMutex _audioLock(stream.mutex);
+
     // Inform the sample rate detector about the number of requested samples
     detector.feed(n);
     
@@ -573,6 +588,11 @@ AudioPort::copyMono(float *buffer, isize n)
 isize
 AudioPort::copyStereo(float *left, float *right, isize n)
 {
+    /* This function runs on the audio thread. The emulator thread synthesizes
+     * samples and adjusts the sample rate under the same lock.
+     */
+    utl::AutoMutex _audioLock(stream.mutex);
+
     // Inform the sample rate detector about the number of requested samples
     detector.feed(n);
 
@@ -589,6 +609,11 @@ AudioPort::copyStereo(float *left, float *right, isize n)
 isize
 AudioPort::copyInterleaved(float *buffer, isize n)
 {
+    /* This function runs on the audio thread. The emulator thread synthesizes
+     * samples and adjusts the sample rate under the same lock.
+     */
+    utl::AutoMutex _audioLock(stream.mutex);
+
     // Inform the sample rate detector about the number of requested samples
     detector.feed(n);
 

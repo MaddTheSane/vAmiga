@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "RTC.h"
 #include "Amiga.h"
 #include "utl/chrono.h"
@@ -199,7 +199,7 @@ RTC::spypeek(isize nr) const
             result = reg[bank()][nr];
     }
 
-    logdebug(RTC_DEBUG, "peek(%ld) = $%X [bank %ld]\n", nr, result, bank());
+    logmsg(LOG_RTC, "peek(%td) = $%X [bank %td]\n", nr, result, bank());
     return result;
 }
 
@@ -208,7 +208,7 @@ RTC::poke(isize nr, u8 value)
 {
     assert(nr < 16);
 
-    logdebug(RTC_DEBUG, "poke(%ld, $%02X) [bank %ld]\n", nr, value, bank());
+    logmsg(LOG_RTC, "poke(%td, $%02X) [bank %td]\n", nr, value, bank());
 
     // Ony proceed if a real-time clock is installed
     if (config.model == RTCRevision::NONE) return;

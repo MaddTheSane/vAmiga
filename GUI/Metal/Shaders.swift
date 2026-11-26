@@ -34,8 +34,8 @@ struct ShaderOptions: Codable {
     var bloomBrightness: Float
     var bloomWeight: Float
 
-    var flicker: Int32
-    var flickerWeight: Float
+    var flickerFixer: Int32
+    var flickerJitter: Float
 
     var dotMask: Int32
     var dotMaskBrightness: Float
@@ -59,8 +59,8 @@ extension ShaderOptions {
         bloomRadius: 0,
         bloomBrightness: 0,
         bloomWeight: 0,
-        flicker: 0,
-        flickerWeight: 0,
+        flickerFixer: 0,
+        flickerJitter: 0,
         dotMask: 0,
         dotMaskBrightness: 0,
         scanlines: 0,
@@ -80,6 +80,10 @@ struct MergeUniforms {
 
     var longFrameScale: Float
     var shortFrameScale: Float
+
+    // X-ray overlay (only used by the kernels that merge the X-ray texture)
+    var xrayFgWeight: Float = 0
+    var xrayBgWeight: Float = 0
 }
 
 //
@@ -206,15 +210,29 @@ class BypassFilter: ComputeKernel {
 class MergeFilter: ComputeKernel {
     
     convenience init?(device: MTLDevice, library: MTLLibrary, cutout: (Int, Int)) {
-        self.init(name: "merge\(3 - TPP)X4Y",
+        self.init(name: "merge1X4Y",
                   device: device, library: library, cutout: cutout)
     }
 }
 
+class MergeFilterXray: ComputeKernel {
+    
+    convenience init?(device: MTLDevice, library: MTLLibrary, cutout: (Int, Int)) {
+        self.init(name: "merge1X4YXray",
+                  device: device, library: library, cutout: cutout)
+    }
+}
+class ScaleFilterXray: ComputeKernel {
+    
+    convenience init?(device: MTLDevice, library: MTLLibrary, cutout: (Int, Int)) {
+        self.init(name: "scale1X4YXray",
+                  device: device, library: library, cutout: cutout)
+    }
+}
 class ScaleFilter: ComputeKernel {
     
     convenience init?(device: MTLDevice, library: MTLLibrary, cutout: (Int, Int)) {
-        self.init(name: "scale\(3 - TPP)X4Y",
+        self.init(name: "scale1X4Y",
                   device: device, library: library, cutout: cutout)
     }
 }

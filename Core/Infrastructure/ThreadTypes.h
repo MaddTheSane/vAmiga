@@ -6,6 +6,7 @@
 //
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
+/// @file
 
 #pragma once
 
@@ -26,7 +27,7 @@ enum class ExecState : long
     HALTED        ///< Shut down
 };
 
-struct ExecStateEnum : Reflectable<ExecStateEnum, ExecState>
+struct ExecStateEnum : utl::Reflectable<ExecStateEnum, ExecState>
 {
     static constexpr long minVal = 0;
     static constexpr long maxVal = long(ExecState::HALTED);

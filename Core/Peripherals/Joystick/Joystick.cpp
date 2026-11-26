@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Joystick.h"
 #include "Amiga.h"
 #include "utl/io.h"
@@ -127,7 +127,7 @@ Joystick::_didLoad()
 void
 Joystick::setButton(bool value)
 {
-    logdebug(PRT_DEBUG, "Button = %d\n", value);
+    logmsg(LOG_PRT, "Button = %d\n", value);
     button = value;
 }
 
@@ -140,7 +140,7 @@ Joystick::isAutofiring()
 void
 Joystick::startAutofire()
 {
-    logdebug(PRT_DEBUG, "startAutofire()\n");
+    logmsg(LOG_PRT, "startAutofire()\n");
 
     // Load magazine
     reload(config.autofireBursts ? config.autofireBullets : INT_MAX);
@@ -155,7 +155,7 @@ Joystick::startAutofire()
 void
 Joystick::stopAutofire()
 {
-    logdebug(PRT_DEBUG, "stopAutofire()\n");
+    logmsg(LOG_PRT, "stopAutofire()\n");
 
     // Release button and empty the bullet counter
     setButton(false);
@@ -201,7 +201,7 @@ Joystick::changePra(u8 &pra) const
 u16
 Joystick::joydat() const
 {
-    // loginfo("joydat\n");
+    // logmsg("joydat\n");
 
     u16 result = 0;
 
@@ -234,7 +234,7 @@ Joystick::trigger(GamePadAction event)
 {
     GamePadActionEnum::validate(event);
 
-    loginfo(PRT_DEBUG, "trigger(%s)\n", GamePadActionEnum::key(event));
+    logmsg(LOG_PRT, "trigger(%s)\n", GamePadActionEnum::key(event));
 
     switch (event) {
 
@@ -291,6 +291,19 @@ Joystick::trigger(GamePadAction event)
             break;
     }
     port.setDevice(ControlPortDevice::JOYSTICK);
+}
+
+void
+Joystick::trigger(const std::array<bool, 5> &state, const std::array<bool, 5> &previous)
+{
+    trigger(state[0] ? GamePadAction::PULL_UP : state[1] ? GamePadAction::PULL_DOWN : GamePadAction::RELEASE_Y);
+    trigger(state[2] ? GamePadAction::PULL_LEFT : state[3] ? GamePadAction::PULL_RIGHT : GamePadAction::RELEASE_X);
+
+    // Forward the fire button only if it has changed (a repeated press would toggle autofire)
+    if (state[4] != previous[4]) {
+
+        trigger(state[4] ? GamePadAction::PRESS_FIRE : GamePadAction::RELEASE_FIRE);
+    }
 }
 
 void

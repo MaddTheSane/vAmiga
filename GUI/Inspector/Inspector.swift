@@ -39,7 +39,7 @@ class Inspector: DialogController {
             fmt16.radix = hex ? 16 : 10
             fmt24.radix = hex ? 16 : 10
             fmt32.radix = hex ? 16 : 10
-            emu.set(.CPU_DASM_NUMBERS,
+            emu.setAsync(.CPU_DASM_NUMBERS,
                     value: (hex ? DasmNumbers.HEX : DasmNumbers.DEC).rawValue)
             fullRefresh()
         }
@@ -136,6 +136,7 @@ class Inspector: DialogController {
     @IBOutlet weak var busProbe2: NSComboButton!
     @IBOutlet weak var busProbe3: NSComboButton!
 
+    @IBOutlet weak var laEnable: NSButton!
     @IBOutlet weak var busSymbolic: NSButton!
 
     @IBOutlet weak var busEnable: NSButton!
@@ -149,6 +150,7 @@ class Inspector: DialogController {
     @IBOutlet weak var busRefresh: NSButton!
     @IBOutlet weak var busOpacity: NSSlider!
     @IBOutlet weak var busDisplayMode: NSPopUpButton!
+    @IBOutlet weak var busGPU: NSButton!
     
     @IBOutlet weak var colCopper: NSColorWell!
     @IBOutlet weak var colBlitter: NSColorWell!
@@ -184,6 +186,9 @@ class Inspector: DialogController {
     @IBOutlet weak var memAutoConfButton: NSButton!
 
     var displayedBank = 0
+    
+    // Indicates that the configuration has changed (the refresh is coalesced)
+    var configIsDirty = false
     var displayedBankType = MemorySource.CHIP
     var searchAddress = -1
     
@@ -681,7 +686,7 @@ class Inspector: DialogController {
         panel.tabPosition = .none
    
         // Enter debug mode
-        emu.trackOn()
+        emu.trackOnAsync()
         amiga.autoInspectionMask = Int.max
         
         // Adjust window height to match what we see in interface builder
@@ -720,6 +725,10 @@ class Inspector: DialogController {
     
     func continuousRefresh() {
         
+        if configIsDirty {
+            configIsDirty = false
+            fullRefresh()
+        }
         if isRunning { refresh(count: refreshCnt) }
         isRunning = emu.running
         refreshCnt += 1
@@ -773,7 +782,8 @@ class Inspector: DialogController {
                         
         case .CONFIG:
             
-            fullRefresh()
+            // Several messages may arrive in a row, so refresh later (see continuousRefresh)
+            configIsDirty = true
             
         case .POWER:
             
@@ -787,7 +797,7 @@ class Inspector: DialogController {
         case .PAUSE:
             
             fullRefresh()
-            scrollToHPos()
+            scrollToLatest()
             
         case .STEP:
             
@@ -800,7 +810,7 @@ class Inspector: DialogController {
             cpuInstrView.alertAddr = nil
             fullRefresh()
 
-        case .COPPERBP_UPDATED, .COPPERWP_UPDATED, .GUARD_UPDATED:
+        case .GUARD_UPDATED:
             
             fullRefresh()
 
@@ -856,7 +866,7 @@ class Inspector: DialogController {
     func stopAndGoAction(_ sender: NSButton!) {
 
         if let emu = emu {
-            if emu.running { emu.pause() } else { try? emu.run() }
+            if emu.running { emu.pauseAsync() } else { try? emu.runAsync() }
         }
     }
 
@@ -902,7 +912,7 @@ extension Inspector {
         if parent.inspectors.isEmpty {
             
             // print("Leaving debug mode")
-            emu?.trackOff()
+            emu?.trackOffAsync()
             amiga.autoInspectionMask = 0
         }
     }

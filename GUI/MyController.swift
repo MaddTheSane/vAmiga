@@ -7,14 +7,8 @@
 // See https://www.gnu.org for license information
 // -----------------------------------------------------------------------------
 
-@MainActor 
-protocol MessageReceiver {
-    
-    func process(message: Message)
-}
-
 @MainActor
-class MyController: NSWindowController, MessageReceiver {
+class MyController: NSWindowController, MessageListener {
     
     var pref: Preferences { return myAppDelegate.pref }
     
@@ -139,6 +133,7 @@ class MyController: NSWindowController, MessageReceiver {
     
     // Refresh status
     var statusBarIsDirty = true
+    var settingsAreDirty = false
 }
 
 extension MyController {
@@ -214,21 +209,23 @@ extension MyController {
         do {
             
             // Press the virtual power switch
-            emu?.powerOn()
+            emu?.powerOnAsync()
             
             // Start emulation
-            try emu?.run()
+            try emu?.runAsync()
             
         } catch {
             
             // Switch off
-            emu?.powerOff()
-            
-            // Open the onboarding agent
-            if mydocument.launchURL == nil {
-                renderer.onboarding.open(delay: 1.0)
-            }
+            emu?.powerOffAsync()
         }
+        
+        // Pass in command line arguments as a RetroShell script
+        var script = ""
+        for arg in myAppDelegate.argv where arg.hasPrefix("-") {
+            script = script + arg.dropFirst() + "\n"
+        }
+        if !script.isEmpty { emu?.retroShell.execute(script) }
         
         // Update toolbar
         toolbar.validateVisibleItems()
@@ -261,26 +258,10 @@ extension MyController {
         
         do {
             
-            // Pass in command line arguments as a RetroShell script
-            var script = ""
-            for arg in myAppDelegate.argv where arg.hasPrefix("-") {
-                script = script + arg.dropFirst() + "\n"
-            }
-            emu?.retroShell.execute(script)
-            
             if BuildSettings.msgCallback {
                 
-                // Convert 'self' to a void pointer
-                let myself = UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque())
-                
-                try emu?.launch(myself) { (ptr, msg: Message) in
-                    
-                    // Convert void pointer back to 'self'
-                    let myself = Unmanaged<MyController>.fromOpaque(ptr!).takeUnretainedValue()
-                    
-                    // Process message in the main thread
-                    Task { @MainActor in myself.process(message: msg) }
-                }
+                // Messages arrive on the main thread, through processMessage
+                try emu?.launch(listener: self)
                 
             } else {
                 
@@ -301,6 +282,12 @@ extension MyController {
     func update(frames: Int64) {
         
         guard let emu = emu else { return }
+        
+        // Refresh the settings if the configuration has changed (once per frame)
+        if settingsAreDirty {
+            settingsAreDirty = false
+            settings?.refresh()
+        }
         
         if frames % 5 == 0 {
             
@@ -347,12 +334,21 @@ extension MyController {
         }
     }
     
-    func process(message msg: Message) {
+    // Receives the messages of the emulator (see MessageListener)
+    func processMessage(_ msg: Message, attachment: String, exception: ExceptionWrapper?) {
+        
+        process(message: msg, attachment: attachment, exception: exception)
+    }
+    
+    func process(message msg: Message, attachment attachedString: String, exception: ExceptionWrapper?) {
         
         MainActor.assertIsolated()
         
         guard let emu = emu else { return }
         var value: Int { return Int(msg.value) }
+        var value2: Int { return Int(msg.value2) }
+        // RetroShell messages carry the id of the emitting shell (0 = main shell)
+        var isMainShell: Bool { return msg.value == 0 }
         var nr: Int { return Int(msg.drive.nr) }
         var cyl: Int { return Int(msg.drive.value) }
         var pc: Int { return Int(msg.cpu.pc) }
@@ -367,9 +363,21 @@ extension MyController {
             
         case .CONFIG:
             
+            // The settings are refreshed once per frame (see update(frames:))
             statusBarIsDirty = true
-            settings?.refresh()
-            
+            settingsAreDirty = true
+            if let exception = exception {
+
+                // Tell the user why the request has been rejected
+                let cfg = msg.config
+                var item = "configuration scheme"
+                if cfg.option >= 0 {
+                    item = EmulatorProxy.key(forOption: Int(cfg.option)) + " = \(cfg.value)"
+                    if cfg.id >= 0 { item += " (component \(cfg.id))" }
+                }
+                showAlert(.cantConfigure, what: item + ": " + exception.what, async: true)
+            }
+
         case .POWER:
             
             if value != 0 {
@@ -413,21 +421,23 @@ extension MyController {
             clearInfo()
 
         case .RSH_CLOSE:
-            renderer.console.close(delay: 0.25)
+            if isMainShell { renderer.console.close(delay: 0.25) }
             
         case .RSH_UPDATE:
-            renderer.console.isDirty = true
+            if isMainShell { renderer.console.isDirty = true }
 
         case .RSH_SWITCH:
             break
             
         case .RSH_WAIT:
-            renderer.console.isDirty = true
+            if isMainShell { renderer.console.isDirty = true }
             
         case .RSH_ERROR:
-            NSSound.beep()
-            renderer.console.isDirty = true
+            if isMainShell { NSSound.beep(); renderer.console.isDirty = true }
             
+        case .RSH_DONE:
+            break
+
         case .RSH_EXPORT:
             break;
             
@@ -454,7 +464,7 @@ extension MyController {
         case .POWER_LED_OFF:
             powerLED.image = NSImage(named: "ledGrey")
             
-        case .DMA_DEBUG:
+        case .XRAY:
             msg.value != 0 ? renderer.zoomTextureOut() : renderer.zoomTextureIn()
             
         case .VIDEO_FORMAT:
@@ -466,7 +476,7 @@ extension MyController {
             activityBar.warningValue = 77.0 * acceleration
             activityBar.criticalValue = 105.0 * acceleration
             
-        case .COPPERBP_UPDATED, .COPPERWP_UPDATED, .GUARD_UPDATED:
+        case .GUARD_UPDATED:
             break
 
         case .BREAKPOINT_REACHED:
@@ -582,6 +592,9 @@ extension MyController {
         case .HDC_STATE:
             statusBarIsDirty = true
             
+        case .HDR_ATTACH, .HDR_DETACH:
+            break
+            
         case .HDR_STEP:
             macAudio.playSound(MacAudio.Sounds.move, volume: volume, pan: pan)
             statusBarIsDirty = true
@@ -632,7 +645,15 @@ extension MyController {
             assignSlots()
             statusBarIsDirty = true
             
-        case .WORKSPACE_SAVED, .WORKSPACE_LOADED:
+        case .SNAPSHOT_SAVED:
+            if let exception = exception {
+                showAlert(.cantSaveSnapshot, what: exception.what, async: true)
+            }
+
+        case .WORKSPACE_SAVED:
+            mydocument.workspaceDidSave(error: exception.map { AppError($0) })
+
+        case .WORKSPACE_LOADED:
             break
             
         case .SHAKING:
@@ -651,9 +672,20 @@ extension MyController {
         case .ALARM:
             loginfo(.events, "Received Alarm \(msg.value)")
             
+        case .ROM_LOADED:
+            // A failure is reported to the caller of the load function
+            statusBarIsDirty = true
+            
+        case .HIBERNATED, .HDR_IMPORTED, .STOP:
+            // Results of requests that this app does not send
+            break
+            
+        case .QUEUE_FULL:
+            warn("The command queue is full. Commands are dropped.")
+            
         default:
+            // A message that this app does not know must not bring it down
             warn("Unknown message: \(msg)")
-            fatalError()
         }
         
         // Pass message to all open auxiliary panels

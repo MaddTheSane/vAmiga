@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Paula.h"
 #include "Agnus.h"
 #include "CPU.h"
@@ -115,7 +115,7 @@ Paula::scheduleIrqAbs(IrqSource src, Cycle trigger)
     assert(trigger != 0);
     assert(agnus.id[SLOT_IRQ] == IRQ_CHECK);
 
-    logdebug(INT_DEBUG, "scheduleIrq(%ld, %lld)\n", long(src), trigger);
+    logmsg(LOG_INT, "scheduleIrq(%ld, %lld)\n", long(src), trigger);
 
     // Record the interrupt request
     if (trigger < setIntreq[isize(src)])
@@ -138,12 +138,24 @@ Paula::checkInterrupt()
 {
     u8 level = interruptLevel();
 
-    if ((iplPipe & 0xFF) != level) {
-
-        iplPipe = (iplPipe & ~0xFF) | level;
-        agnus.scheduleRel<SLOT_IPL>(0, IPL_CHANGE, 5);
-
-        logdebug(CPU_DEBUG, "iplPipe: %016llx\n", iplPipe);
+    switch (cpu.getConfig().revision) {
+            
+        case CPURev::CPU_68000:
+        case CPURev::CPU_68010:
+            
+            if ((iplPipe & 0xFF) != level) {
+                
+                iplPipe = (iplPipe & ~0xFF) | level;
+                agnus.scheduleRel<SLOT_IPL>(0, IPL_CHANGE, 5);
+                
+                logmsg(LOG_CPU, "iplPipe: %016llx\n", iplPipe);
+            }
+            break;
+            
+        default:
+            
+            cpu.setIPL(level);
+            break;
     }
 }
 

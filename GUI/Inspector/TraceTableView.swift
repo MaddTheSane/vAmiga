@@ -33,14 +33,18 @@ class TraceTableView: NSTableView, NSTableViewDataSource {
 
         guard let cpu = cpu else { return }
 
+        // Suspend once for the whole table (the disassembler calls suspend as well)
+        emu?.suspend()
+        defer { emu?.resume() }
+
         numRows = cpu.loggedInstructions
 
         for i in 0 ..< numRows {
             
             var len = 0
-            addrInRow[i] = cpu.disassembleRecordedPC(i)
-            instrInRow[i] = cpu.disassembleRecordedInstr(i, length: &len)
-            flagsInRow[i] = cpu.disassembleRecordedFlags(i)
+            addrInRow[i] = cpu.disassembleRecorded(i, format: "%p", length: &len)
+            instrInRow[i] = cpu.disassembleRecorded(i, format: "%i", length: &len)
+            flagsInRow[i] = cpu.disassembleRecorded(i, format: "%f", length: &len)
         }
     }
 

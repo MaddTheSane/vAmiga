@@ -41,11 +41,6 @@ class MediaManager {
     var hd2OpenRecent: NSMenuItem! { return myAppDelegate.hd2OpenRecent }
     var hd3OpenRecent: NSMenuItem! { return myAppDelegate.hd3OpenRecent }
     
-    var hd0ExportRecent: NSMenuItem! { return myAppDelegate.hd0ExportRecent }
-    var hd1ExportRecent: NSMenuItem! { return myAppDelegate.hd1ExportRecent }
-    var hd2ExportRecent: NSMenuItem! { return myAppDelegate.hd2ExportRecent }
-    var hd3ExportRecent: NSMenuItem! { return myAppDelegate.hd3ExportRecent }
-    
     // Shared list of recently inserted floppy disk URLs
     static var insertedFloppyDisks: [URL] = []
     
@@ -57,12 +52,6 @@ class MediaManager {
     
     // Shared list of recently attached hard drive URLs
     static var attachedHardDrives: [URL] = []
-    
-    // Unshared list of export URLs (one for each hard drive)
-    var exportedHardDrives0: [URL] = []
-    var exportedHardDrives1: [URL] = []
-    var exportedHardDrives2: [URL] = []
-    var exportedHardDrives3: [URL] = []
     
     // Pictograms used in menu items
     var diskMenuImage = Symbol.get(.floppy35, size: 16)
@@ -86,8 +75,6 @@ class MediaManager {
                      action: #selector(MyController.exportRecentDiskAction(_:)))
         initUrlMenus([hd0OpenRecent, hd1OpenRecent, hd2OpenRecent, hd3OpenRecent], count: 10,
                      action: #selector(MyController.attachRecentHdrAction(_:)))
-        initUrlMenus([hd0ExportRecent, hd1ExportRecent, hd2ExportRecent, hd3ExportRecent], count: 1,
-                     action: #selector(MyController.exportRecentHdrAction(_:)))
     }
     
     func initUrlMenus(_ menus: [NSMenuItem], count: Int,
@@ -203,40 +190,6 @@ class MediaManager {
         attachedHardDrives = []
     }
     
-    func noteNewRecentlyExportedHdrURL(_ url: URL, hd n: Int) {
-        switch n {
-        case 0: MediaManager.noteRecentlyUsedURL(url, to: &exportedHardDrives0, size: 1)
-        case 1: MediaManager.noteRecentlyUsedURL(url, to: &exportedHardDrives1, size: 1)
-        case 2: MediaManager.noteRecentlyUsedURL(url, to: &exportedHardDrives2, size: 1)
-        case 3: MediaManager.noteRecentlyUsedURL(url, to: &exportedHardDrives3, size: 1)
-        default: fatalError()
-        }
-    }
-    
-    func getRecentlyExportedHdrURLs(hd n: Int) -> [URL] {
-        switch n {
-        case 0: return exportedHardDrives0
-        case 1: return exportedHardDrives1
-        case 2: return exportedHardDrives2
-        case 3: return exportedHardDrives3
-        default: fatalError()
-        }
-    }
-    
-    func getRecentlyExportedHdrURL(_ pos: Int, hd n: Int) -> URL? {
-        return getRecentlyExportedHdrURLs(hd: n).at(pos)
-    }
-    
-    func clearRecentlyExportedHdrURLs(hd n: Int) {
-        switch n {
-        case 0: exportedHardDrives0 = []
-        case 1: exportedHardDrives1 = []
-        case 2: exportedHardDrives2 = []
-        case 3: exportedHardDrives3 = []
-        default: fatalError()
-        }
-    }
-    
     func noteNewRecentlyOpenedURL(_ url: URL, type: ImageFormat) {
 
         switch type {
@@ -254,7 +207,6 @@ class MediaManager {
         switch type {
             
         case .ADF, .EADF, .DMS, .EXE, .IMG, .ST: noteNewRecentlyExportedDiskURL(url, df: nr)
-        case .HDF, .HDZ:                         noteNewRecentlyExportedHdrURL(url, hd: nr)
             
         default:
             break
@@ -313,7 +265,7 @@ class MediaManager {
         
         func attach() throws {
             
-            emu.set(.HDC_CONNECT, drive: n, enable: true)
+            emu.setAsync(.HDC_CONNECT, drive: n, enable: true)
             try hdn.attach(url: url)
         }
         
@@ -325,17 +277,16 @@ class MediaManager {
                 
             } else if options.contains(.force) || askToPowerOff() {
                 
-                emu.powerOff()
+                emu.powerOffAsync()
                 try attach()
-                emu.powerOn()
-                try emu.run()
+                emu.powerOnAsync()
+                try emu.runAsync()
             }
         }
         
         if options.contains(.remember) {
             
             MediaManager.noteNewRecentlyAttachedHdrURL(url)
-            noteNewRecentlyExportedHdrURL(url, hd: n)
         }
     }
     
@@ -359,7 +310,7 @@ class MediaManager {
         
         func detach() throws {
             
-            emu.set(.HDC_CONNECT, drive: n, enable: false)
+            emu.setAsync(.HDC_CONNECT, drive: n, enable: false)
         }
         
         if force || proceedWithUnsavedHardDisk(drive: hdn) {
@@ -370,10 +321,10 @@ class MediaManager {
                 
             } else if force || askToPowerOff() {
                 
-                emu.powerOff()
+                emu.powerOffAsync()
                 try detach()
-                emu.powerOn()
-                try emu.run()
+                emu.powerOnAsync()
+                try emu.runAsync()
             }
         }
     }
@@ -382,22 +333,24 @@ class MediaManager {
 @MainActor
 extension MediaManager {
     
+    /*
     func installAros() {
         
         installAros(crc32: vamiga.CRC32_AROS_55696)
     }
+    */
     
-    func installAros(crc32: UInt32 = vamiga.CRC32_AROS_20250219) {
+    func installAros(crc32: UInt32 = retro.vault.CRC32_AROS_20250219) {
         
         switch crc32 {
             
-        case vamiga.CRC32_AROS_54705:       // Taken from UAE
+        case retro.vault.CRC32_AROS_54705:       // Taken from UAE
             installAros(rom: "aros-svn54705-rom", ext: "aros-svn54705-ext")
             
-        case vamiga.CRC32_AROS_55696:       // Taken from SAE
+        case retro.vault.CRC32_AROS_55696:       // Taken from SAE
             installAros(rom: "aros-svn55696-rom", ext: "aros-svn55696-ext")
             
-        case vamiga.CRC32_AROS_20250219:    // 2025 version
+        case retro.vault.CRC32_AROS_20250219:    // 2025 version
             installAros(rom: "aros-20250219-rom", ext: "aros-20250219-ext")
             
         default:
@@ -405,16 +358,19 @@ extension MediaManager {
         }
     }
     
-    func installDiagRom(crc32: UInt32 = vamiga.CRC32_DIAG13) {
+    func installDiagRom(crc32: UInt32 = retro.vault.CRC32_DIAG20) {
         
         switch crc32 {
             
-        case vamiga.CRC32_DIAG121:
+        case retro.vault.CRC32_DIAG121:
             install(rom: "diagrom-121")
             
-        case vamiga.CRC32_DIAG13:
+        case retro.vault.CRC32_DIAG13:
             install(rom: "diagrom-13")
-            
+
+        case retro.vault.CRC32_DIAG20:
+            install(rom: "diagrom-20")
+
         default:
             fatalError()
         }

@@ -130,6 +130,10 @@ extension Inspector {
 
         cacheBus()
         
+        //
+        // Logic analyzer
+        //
+
         if full {
 
             if busProbe0.menu.items.isEmpty {
@@ -145,17 +149,18 @@ extension Inspector {
             refreshProbeSelector(busProbe2)
             refreshProbeSelector(busProbe3)
         }
-
-        if count % 2 == 0 { busLogicView.update() }
         
+        laEnable.state = emu.get(.LA_CONNECT) != 0 ? .on : .off
+        if count % 2 == 0 { busLogicView.update() }
+
         //
         // DMA debugger
         //
         
-        let bus = emu.get(.DMA_DEBUG_ENABLE) != 0
-        let opacity = emu.get(.DMA_DEBUG_OPACITY)
-        let mode = emu.get(.DMA_DEBUG_MODE)
-        let info = emu.dmaDebugger.info
+        let bus = emu.get(.XRAY_MODE) == XRayMode.XRAY_DMA.rawValue
+        let opacity = emu.get(.XRAY_OVERLAY_OPACITY)
+        let mode = emu.get(.XRAY_OVERLAY_STYLE)
+        let info = emu.xray.info
         
         busEnable.state = bus ? .on : .off
         busCopper.state = info.visualizeCopper ? .on : .off
@@ -168,6 +173,7 @@ extension Inspector {
         busRefresh.state = info.visualizeRefresh ? .on : .off
         busOpacity.integerValue = opacity
         busDisplayMode.selectItem(withTag: mode)
+        busGPU.state = emu.get(.XRAY_COMPOSITOR) != 0 ? .on : .off
         busBlitter.isEnabled = bus
         busCopper.isEnabled = bus
         busDisk.isEnabled = bus
@@ -189,10 +195,10 @@ extension Inspector {
         colRefresh.setColor(info.refreshColor)
     }
     
-    func scrollToHPos() {
+    func scrollToLatest() {
         
-        let pos = (busLogicView.bounds.width / CGFloat(228)) * CGFloat(emu.amiga.info.hpos + 1)
-        let newx = pos - (busScrollView.bounds.width / 2)
+        // The most recent sample is always displayed in the rightmost segment
+        let newx = max(busLogicView.bounds.width - busScrollView.bounds.width, 0)
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.5
             busScrollView.contentView.animator().setBoundsOrigin(NSPoint(x: newx, y: 0))
@@ -202,7 +208,13 @@ extension Inspector {
     //
     // Action methods (Logic Analyzer)
     //
-    
+
+    @IBAction func laEnableAction(_ sender: NSButton!) {
+
+        emu?.setAsync(.LA_CONNECT, enable: sender.state == .on);
+        fullRefresh()
+    }
+
     @IBAction func symAction(_ sender: NSButton!) {
 
         busLogicView.formatter.symbolic = sender.state == .on
@@ -243,20 +255,20 @@ extension Inspector {
         let addr = Inspector.presets[index].1.1
                 
         switch channel {
-        case 0:  emu?.set(.LA_PROBE0, value: probe);
-        case 1:  emu?.set(.LA_PROBE1, value: probe);
-        case 2:  emu?.set(.LA_PROBE2, value: probe);
-        case 3:  emu?.set(.LA_PROBE3, value: probe);
+        case 0:  emu?.setAsync(.LA_PROBE0, value: probe);
+        case 1:  emu?.setAsync(.LA_PROBE1, value: probe);
+        case 2:  emu?.setAsync(.LA_PROBE2, value: probe);
+        case 3:  emu?.setAsync(.LA_PROBE3, value: probe);
         default: break
         }
         
         if let addr = addr {
             
             switch channel {
-            case 0:  emu?.set(.LA_ADDR0, value: addr)
-            case 1:  emu?.set(.LA_ADDR1, value: addr)
-            case 2:  emu?.set(.LA_ADDR2, value: addr)
-            case 3:  emu?.set(.LA_ADDR3, value: addr)
+            case 0:  emu?.setAsync(.LA_ADDR0, value: addr)
+            case 1:  emu?.setAsync(.LA_ADDR1, value: addr)
+            case 2:  emu?.setAsync(.LA_ADDR2, value: addr)
+            case 3:  emu?.setAsync(.LA_ADDR3, value: addr)
             default: break
             }
         }
@@ -271,10 +283,10 @@ extension Inspector {
             let probe = Probe.MEMORY.rawValue
             
             switch sender.tag {
-            case 0:  emu?.set(.LA_PROBE0, value: probe); emu?.set(.LA_ADDR0, value: addr)
-            case 1:  emu?.set(.LA_PROBE1, value: probe); emu?.set(.LA_ADDR1, value: addr)
-            case 2:  emu?.set(.LA_PROBE2, value: probe); emu?.set(.LA_ADDR2, value: addr)
-            case 3:  emu?.set(.LA_PROBE3, value: probe); emu?.set(.LA_ADDR3, value: addr)
+            case 0:  emu?.setAsync(.LA_PROBE0, value: probe); emu?.setAsync(.LA_ADDR0, value: addr)
+            case 1:  emu?.setAsync(.LA_PROBE1, value: probe); emu?.setAsync(.LA_ADDR1, value: addr)
+            case 2:  emu?.setAsync(.LA_PROBE2, value: probe); emu?.setAsync(.LA_ADDR2, value: addr)
+            case 3:  emu?.setAsync(.LA_PROBE3, value: probe); emu?.setAsync(.LA_ADDR3, value: addr)
             default: break
             }
             
@@ -296,14 +308,14 @@ extension Inspector {
         let rgb = (r << 24) | (g << 16) | (b << 8)
 
         switch sender.tag {
-        case 0:  emu.set(.DMA_DEBUG_COLOR0, value: rgb)
-        case 1:  emu.set(.DMA_DEBUG_COLOR1, value: rgb)
-        case 2:  emu.set(.DMA_DEBUG_COLOR2, value: rgb)
-        case 3:  emu.set(.DMA_DEBUG_COLOR3, value: rgb)
-        case 4:  emu.set(.DMA_DEBUG_COLOR4, value: rgb)
-        case 5:  emu.set(.DMA_DEBUG_COLOR5, value: rgb)
-        case 6:  emu.set(.DMA_DEBUG_COLOR6, value: rgb)
-        case 7:  emu.set(.DMA_DEBUG_COLOR7, value: rgb)
+        case 0:  emu.setAsync(.XRAY_COLOR0, value: rgb)
+        case 1:  emu.setAsync(.XRAY_COLOR1, value: rgb)
+        case 2:  emu.setAsync(.XRAY_COLOR2, value: rgb)
+        case 3:  emu.setAsync(.XRAY_COLOR3, value: rgb)
+        case 4:  emu.setAsync(.XRAY_COLOR4, value: rgb)
+        case 5:  emu.setAsync(.XRAY_COLOR5, value: rgb)
+        case 6:  emu.setAsync(.XRAY_COLOR6, value: rgb)
+        case 7:  emu.setAsync(.XRAY_COLOR7, value: rgb)
         default: break
         }
 
@@ -312,21 +324,22 @@ extension Inspector {
 
     @IBAction func busEnableAction(_ sender: NSButton!) {
         
-        emu.set(.DMA_DEBUG_ENABLE, enable: sender.state == .on)
+        emu.setAsync(.XRAY_MODE, value: Int(sender.state == .on ? XRayMode.XRAY_DMA.rawValue : XRayMode.XRAY_NONE.rawValue))
+        emu.setAsync(.XRAY_OVERLAY, enable: sender.state == .on)
         fullRefresh()
     }
     
     @IBAction func busDisplayAction(_ sender: NSButton!) {
         
         switch sender.tag {
-        case 0:  emu.set(.DMA_DEBUG_CHANNEL0, enable: sender.state == .on)
-        case 1:  emu.set(.DMA_DEBUG_CHANNEL1, enable: sender.state == .on)
-        case 2:  emu.set(.DMA_DEBUG_CHANNEL2, enable: sender.state == .on)
-        case 3:  emu.set(.DMA_DEBUG_CHANNEL3, enable: sender.state == .on)
-        case 4:  emu.set(.DMA_DEBUG_CHANNEL4, enable: sender.state == .on)
-        case 5:  emu.set(.DMA_DEBUG_CHANNEL5, enable: sender.state == .on)
-        case 6:  emu.set(.DMA_DEBUG_CHANNEL6, enable: sender.state == .on)
-        case 7:  emu.set(.DMA_DEBUG_CHANNEL7, enable: sender.state == .on)
+        case 0:  emu.setAsync(.XRAY_DMA_CHANNEL0, enable: sender.state == .on)
+        case 1:  emu.setAsync(.XRAY_DMA_CHANNEL1, enable: sender.state == .on)
+        case 2:  emu.setAsync(.XRAY_DMA_CHANNEL2, enable: sender.state == .on)
+        case 3:  emu.setAsync(.XRAY_DMA_CHANNEL3, enable: sender.state == .on)
+        case 4:  emu.setAsync(.XRAY_DMA_CHANNEL4, enable: sender.state == .on)
+        case 5:  emu.setAsync(.XRAY_DMA_CHANNEL5, enable: sender.state == .on)
+        case 6:  emu.setAsync(.XRAY_DMA_CHANNEL6, enable: sender.state == .on)
+        case 7:  emu.setAsync(.XRAY_DMA_CHANNEL7, enable: sender.state == .on)
         default: break
         }
         fullRefresh()
@@ -334,13 +347,19 @@ extension Inspector {
     
     @IBAction func busDisplayModeAction(_ sender: NSPopUpButton!) {
         
-        emu.set(.DMA_DEBUG_MODE, value: sender.selectedTag())
+        emu.setAsync(.XRAY_OVERLAY_STYLE, value: sender.selectedTag())
         fullRefresh()
     }
     
     @IBAction func busOpacityAction(_ sender: NSSlider!) {
 
-        emu.set(.DMA_DEBUG_OPACITY, value: sender.integerValue)
+        emu.setAsync(.XRAY_OVERLAY_OPACITY, value: sender.integerValue)
+        fullRefresh()
+    }
+    
+    @IBAction func busGPUAction(_ sender: NSButton!) {
+        
+        emu.setAsync(.XRAY_COMPOSITOR, value: sender.state == .on ? 1 : 0)
         fullRefresh()
     }
 }

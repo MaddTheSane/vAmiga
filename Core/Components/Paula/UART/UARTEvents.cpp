@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "UART.h"
 #include "Agnus.h"
 #include "Paula.h"
@@ -20,7 +20,7 @@ namespace vamiga {
 void
 UART::serviceTxdEvent(EventID id)
 {
-    logdebug(SER_DEBUG, "serveTxdEvent(%d)\n", id);
+    logmsg(LOG_SER, "serveTxdEvent(%d)\n", id);
 
     switch (id) {
 
@@ -32,13 +32,13 @@ UART::serviceTxdEvent(EventID id)
                 if (transmitBuffer) {
 
                     // Copy new packet into shift register
-                    logdebug(SER_DEBUG, "Transmitting first packet %x\n", transmitBuffer);
+                    logmsg(LOG_SER, "Transmitting first packet %x\n", transmitBuffer);
                     copyToTransmitShiftRegister();
 
                 } else {
 
                     // Abort the transmission
-                    logdebug(SER_DEBUG, "All packets sent\n");
+                    logmsg(LOG_SER, "All packets sent\n");
                     agnus.cancel<SLOT_TXD>();
                     break;
                 }
@@ -46,13 +46,13 @@ UART::serviceTxdEvent(EventID id)
             } else {
 
                 // Run the shift register
-                logdebug(SER_DEBUG, "Transmitting bit %d\n", transmitShiftReg & 1);
+                logmsg(LOG_SER, "Transmitting bit %d\n", transmitShiftReg & 1);
                 transmitShiftReg >>= 1;
 
                 if (!transmitShiftReg && transmitBuffer) {
 
                     // Copy next packet into shift register
-                    logdebug(SER_DEBUG, "Transmitting next packet %x\n", transmitBuffer);
+                    logmsg(LOG_SER, "Transmitting next packet %x\n", transmitBuffer);
                     copyToTransmitShiftRegister();
                 }
             }
@@ -73,7 +73,7 @@ UART::serviceTxdEvent(EventID id)
 void
 UART::serviceRxdEvent(EventID id)
 {
-    // loginfo(SER_DEBUG, "serveRxdEvent(%d)\n", id);
+    // logmsg(LOG_SER, "serveRxdEvent(%d)\n", id);
 
     // Shift in the next bit from the RXD line
     bool rxd = serialPort.getRXD();
@@ -111,7 +111,7 @@ UART::serviceRxdEvent(EventID id)
 
         // Copy shift register contents into the receive buffer
         copyFromReceiveShiftRegister();
-        logdebug(SER_DEBUG, "Received packet %X (%c) (%ld)\n", receiveBuffer, (char)receiveBuffer, packetLength());
+        logmsg(LOG_SER, "Received packet %X (%c) (%td)\n", receiveBuffer, (char)receiveBuffer, packetLength());
 
         // Stop receiving if the last bit was a stop bit
         if (rxd) {

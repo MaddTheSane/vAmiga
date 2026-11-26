@@ -42,6 +42,9 @@ class MyDocument: NSDocument {
     // Gateway to the core emulator
     var emu: EmulatorProxy?
     
+    // Resumed when the core has finished saving a workspace
+    private var workspaceSaved: CheckedContinuation<AppError?, Never>?
+
     // Snapshots
     static let maxSnapshots: Int = 16
     private(set) var snapshots = ManagedArray<SnapshotProxy>(maxCount: maxSnapshots)
@@ -90,6 +93,18 @@ class MyDocument: NSDocument {
         self.addWindowController(controller)
     }
     
+    override func canClose(withDelegate delegate: Any,
+                           shouldClose shouldCloseSelector: Selector?,
+                           contextInfo: UnsafeMutableRawPointer?) {
+        
+        // Skip the "save changes?" sheet if the user opted out of it
+        if pref.closeWithoutAsking { updateChangeCount(.changeCleared) }
+        
+        super.canClose(withDelegate: delegate,
+                       shouldClose: shouldCloseSelector,
+                       contextInfo: contextInfo)
+    }
+    
     func shutDown() {
         
         loginfo(.shutdown, "Remove proxy...")
@@ -133,33 +148,32 @@ class MyDocument: NSDocument {
         
         if typeName == "de.dirkwhoffmann.retro.vamiga" {
             
-            do {
-                // Save the workspace
-                try emu?.amiga.saveWorkspace(url: url)
-                
-                // Add a screenshot to the workspace bundle
-                if let image = canvas.screenshot(source: .emulator, cutout: .visible) {
-                    
-                    // Convert to target format
-                    let data = image.representation(using: .png)
-                    
-                    // Save to file
-                    try data?.write(to: url.appendingPathComponent("preview.png"))
+            // Save the workspace. The emulator thread does the work, and it
+            // wipes the folder first, so everything the GUI adds to the
+            // bundle has to wait until the core reports completion.
+            if let emu = emu {
+                let error = await withCheckedContinuation { (continuation: CheckedContinuation<AppError?, Never>) in
+                    workspaceSaved = continuation
+                    emu.amiga.saveWorkspaceAsync(url)
                 }
-                
-                // Save a plist file containing the machine properties
-                saveMachineDescription(to: url.appendingPathComponent("machine.plist"))
-                
-                // Update the document's title and save status
-                self.fileURL = url
-                self.windowForSheet?.title = url.deletingPathExtension().lastPathComponent
-                self.updateChangeCount(.changeCleared)
-                
-            } catch let error as AppError {
-                
-                throw NSError(error: error)
+                if let error = error { throw NSError(error: error) }
             }
+            
+            // Save a plist file containing the machine properties
+            saveMachineDescription(to: url.appendingPathComponent("machine.plist"))
+            
+            // Update the document's title and save status
+            self.fileURL = url
+            self.windowForSheet?.title = url.deletingPathExtension().lastPathComponent
+            self.updateChangeCount(.changeCleared)
         }
+    }
+    
+    // Called by the controller when the core has finished saving a workspace
+    func workspaceDidSave(error: AppError?) {
+        
+        workspaceSaved?.resume(returning: error)
+        workspaceSaved = nil
     }
     
     func saveMachineDescription(to url: URL) {
@@ -288,7 +302,6 @@ class MyDocument: NSDocument {
 
         try hdn.writeToFile(url: url)
         hdn.setFlag(.MODIFIED, value: false)
-        mm.noteNewRecentlyExportedHdrURL(url, hd: nr)
 
         loginfo(.media, "Hard Drive exported successfully")
     }

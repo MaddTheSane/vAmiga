@@ -7,11 +7,11 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Copper.h"
 #include "Emulator.h"
 #include "CopperDebugger.h"
-#include "PixelEngine.h"
+#include "Denise.h"
 
 namespace vamiga {
 
@@ -197,18 +197,20 @@ Copper::move(u32 addr, u16 value)
     assert(IS_EVEN(addr));
     assert(addr < 0x1FF);
     
-    logdebug(COP_DEBUG,
+    logmsg(LOG_COP,
           "COPPC: %X move(%s, $%X) (%d)\n", coppc0, MemoryDebugger::regName(addr), value, value);
 
     // Catch registers with special timing needs
     if (addr >= 0x180 && addr <= 0x1BE) {
 
-        logdebug(OCSREG_DEBUG,
+        logmsg(LOG_OCSREG,
               "pokeCustom16(%X [%s], %X)\n", addr, MemoryDebugger::regName(addr), value);
 
         // Color registers
-        auto reg = Reg(isize(Reg::COLOR00) + ((addr - 0x180) >> 1));
-        pixelEngine.colChanges.insert(agnus.pos.pixel(), RegChange { .reg = reg, .value = value} );
+        denise.recordColorChange((addr - 0x180) >> 1, value);
+
+        // auto reg = Reg(isize(Reg::COLOR00) + ((addr - 0x180) >> 1));
+        // pixelEngine.colChanges.insert(agnus.pos.pixel(), RegChange { .reg = reg, .value = value} );
         return;
     }
 
@@ -416,10 +418,10 @@ Copper::eofHandler()
      */
     agnus.scheduleRel <SLOT_COP> (DMA_CYCLES(0), COP_VBLANK);
     
-    if constexpr (debug::COP_CHECKSUM) {
+    if CONSTEXPR (COP_CHECKSUM) {
 
         if (checkcnt)
-            loginfo(COP_CHECKSUM, "[%lld] Checksum: %x (%lld) lc1 = %x lc2 = %x\n",
+            logmsg(LOG_DEBUG, "[%lld] Checksum: %x (%lld) lc1 = %x lc2 = %x\n",
                     agnus.pos.frame, checksum, checkcnt, cop1lc, cop2lc);
 
         checkcnt = 0;

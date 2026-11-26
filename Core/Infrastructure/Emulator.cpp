@@ -7,10 +7,11 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Emulator.h"
 #include "Amiga.h"
 #include "CmdQueue.h"
+#include "Option.h"
 #include "utl/io.h"
 #include <algorithm>
 
@@ -31,8 +32,12 @@ Emulator::defaults;
 
 Emulator::Emulator()
 {
+    if constexpr (RUN_AHEAD_FRAMES > 0) ahead = std::make_unique<Amiga>(*this, 1);
+
     info.bind([this] { return cacheInfo(); } );
     metrics.bind([this] { return cacheMetrics(); } );
+
+    cmdQueue.onFull = [this] { main.msgQueue.put(Msg::QUEUE_FULL); };
 }
 
 Emulator::~Emulator()
@@ -43,13 +48,14 @@ Emulator::~Emulator()
 void
 Emulator::launch(const void *listener, Callback *func)
 {
-    if (force::LAUNCH_ERROR) throw CoreError(CoreError::LAUNCH);
+    if (LAUNCH_ERROR) throw CoreError(CoreError::LAUNCH_FAILED);
+    if (isLaunched()) throw CoreError(CoreError::ALREADY_LAUNCHED);
 
     // Connect the listener to the message queue of the main instance
     if (listener && func) { main.msgQueue.setListener(listener, func); }
 
     // Disable the message queue of the run-ahead instance
-    ahead.msgQueue.disable();
+    if (ahead) ahead->msgQueue.disable();
 
     // Launch the emulator thread
     Thread::launch();
@@ -61,17 +67,17 @@ Emulator::initialize()
     baseTime = utl::Time::now();
 
     // Make sure this function is only called once
-    if (isInitialized()) throw CoreError(CoreError::LAUNCH, "The emulator is already initialized.");
+    if (isInitialized()) throw CoreError(CoreError::ALREADY_LAUNCHED);
 
     // Initialize all components
     main.initialize();
-    ahead.initialize();
+    if (ahead) ahead->initialize();
 
     // Setup the default configuration
     revertToDefaultConfig();
 
     // Get the runahead instance up-to-date
-    ahead = main;
+    if (ahead) *ahead = main;
 
     // Switch state
     state = ExecState::OFF;
@@ -85,32 +91,15 @@ Emulator::_dump(Category category, std::ostream &os) const
 {
     using namespace utl;
 
-    if (category == Category::Debug) {
-
-        auto cs = getChannels();
-        std::sort(cs.begin(), cs.end(),
-                  [](const auto& a, const auto& b) { return a.name < b.name; });
-
-        for (auto c : cs) {
-
-            os << tab(c.name);
-            if (c.level.has_value()) {
-                os << LogLevelEnum::key(*c.level) << std::endl;
-            } else {
-                os << "-" << std::endl;
-            }
-        }
-    }
-    
     if (category == Category::Defaults) {
 
         defaults.dump(category, os);
     }
 
-    if (category == Category::RunAhead) {
+    if (category == Category::RunAhead && ahead) {
 
         auto &pos = main.agnus.pos;
-        auto &rua = ahead.agnus.pos;
+        auto &rua = ahead->agnus.pos;
         auto metr = metrics.current();
 
         os << "Primary instance:" << std::endl << std::endl;
@@ -192,19 +181,19 @@ Emulator::check(Opt opt, i64 value, const std::vector<isize> objids)
 void
 Emulator::set(Opt opt, i64 value, const std::vector<isize> objids)
 {
-    return main.set(opt, value, objids);
+    main.set(opt, value, objids);
 }
 
 void
 Emulator::set(Opt opt, const string &value, const std::vector<isize> objids)
 {
-    return main.set(opt, value, objids);
+    set(opt, OptionParser::parse(opt, value), objids);
 }
 
 void
 Emulator::set(const string &opt, const string &value, const std::vector<isize> objids)
 {
-    return main.set(opt, value, objids);
+    set(Opt(utl::parseEnum<OptEnum>(opt)), value, objids);
 }
 
 void
@@ -221,21 +210,19 @@ Emulator::revertToDefaultConfig()
 
     // Setup the default configuration
     main.resetConfig();
-    ahead.resetConfig();
+    if (ahead) ahead->resetConfig();
 
     // Perform a hard reset
     main.hardReset();
-    ahead.hardReset();
+    if (ahead) ahead->hardReset();
 }
 
 void
 Emulator::update()
 {
     // Switch warp mode on or off
-    shouldWarp() ? warpOn() : warpOff();
-
-    // Mark the run-ahead instance dirty when the command queue has entries
-    isDirty |= !cmdQueue.empty;
+    // Source 7 lies outside the public range (0...6), so clients cannot interfere
+    shouldWarp() ? warpOn(7) : warpOff(7);
 
     // Process all commands
     main.update(cmdQueue);
@@ -245,6 +232,7 @@ bool
 Emulator::shouldWarp() const
 {
     auto &config = main.getConfig();
+    auto &dc = main.paula.diskController;
     
     if (main.agnus.clock < SEC(config.warpBoot)) {
         
@@ -253,7 +241,7 @@ Emulator::shouldWarp() const
     
     switch (config.warpMode) {
             
-        case Warp::AUTO:     return main.paula.diskController.spinning();
+        case Warp::AUTO:     return dc.spinning() && dc.getState() != DriveDmaState::OFF;
         case Warp::NEVER:    return false;
         case Warp::ALWAYS:   return true;
             
@@ -293,10 +281,10 @@ Emulator::computeFrame()
             main.computeFrame();
 
             // Recreate the run-ahead instance if necessary
-            if (isDirty || debug::RUA_ON_STEROIDS) recreateRunAheadInstance();
+            if (isDirty || RUA_ON_STEROIDS) recreateRunAheadInstance();
 
             // Run the runahead instance
-            ahead.computeFrame();
+            ahead->computeFrame();
 
         } catch (StateChangeException &) {
 
@@ -312,9 +300,9 @@ Emulator::computeFrame()
 }
 
 void
-Emulator::isReady()
+Emulator::checkReady()
 {
-    main.isReady();
+    main.checkReady();
 }
 
 void
@@ -323,14 +311,15 @@ Emulator::cloneRunAheadInstance()
     clones++;
 
     // Recreate the runahead instance from scratch
-    ahead = main; isDirty = false;
+    assert(ahead);
+    *ahead = main; isDirty = false;
 
-    if constexpr (debug::RUA_CHECKSUM) {
+    if CONSTEXPR (RUA_CHECKSUM) {
 
-        if (ahead != main) {
+        if (*ahead != main) {
             
-            main.diff(ahead);
-            fatal("Corrupted run-ahead clone detected");
+            main.diff(*ahead);
+            logmsg(LOG_FATAL, "Corrupted run-ahead clone detected");
         }
     }
 }
@@ -343,7 +332,7 @@ Emulator::recreateRunAheadInstance()
     auto &config = main.getConfig();
 
     // Clone the main instance
-    if constexpr (debug::RUA_DEBUG) {
+    if CONSTEXPR (LOG_RUA != LOG_OFF) {
         utl::StopWatch watch("Run-ahead: Clone");
         cloneRunAheadInstance();
     } else {
@@ -351,11 +340,11 @@ Emulator::recreateRunAheadInstance()
     }
 
     // Advance to the proper frame
-    if constexpr (debug::RUA_DEBUG) {
+    if CONSTEXPR (LOG_RUA != LOG_OFF) {
         utl::StopWatch watch("Run-ahead: Fast-forward");
-        ahead.fastForward(config.runAhead - 1);
+        ahead->fastForward(config.runAhead - 1);
     } else {
-        ahead.fastForward(config.runAhead - 1);
+        ahead->fastForward(config.runAhead - 1);
     }
 }
 
@@ -374,7 +363,8 @@ Emulator::softReset()
 void
 Emulator::stepInto()
 {
-    if (isRunning()) return;
+    if (isRunning()) throw CoreError(CoreError::RUNNING);
+
     main.cpu.debugger.stepInto();
     run();
 }
@@ -382,7 +372,8 @@ Emulator::stepInto()
 void
 Emulator::stepOver()
 {
-    if (isRunning()) return;
+    if (isRunning()) throw CoreError(CoreError::RUNNING);
+
     main.cpu.debugger.stepOver();
     run();
 }
@@ -390,16 +381,18 @@ Emulator::stepOver()
 void
 Emulator::finishLine()
 {
-    if (isRunning()) return;
-    main.agnus.dmaDebugger.eolTrap = true;
+    if (isRunning()) throw CoreError(CoreError::RUNNING);
+
+    main.agnus.debugger.eolTrap = true;
     run();
 }
 
 void
 Emulator::finishFrame()
 {
-    if (isRunning()) return;
-    main.agnus.dmaDebugger.eofTrap = true;
+    if (isRunning()) throw CoreError(CoreError::RUNNING);
+
+    main.agnus.debugger.eofTrap = true;
     run();
 }
 
@@ -410,7 +403,7 @@ Emulator::getTexture() const
 
         // In run-ahead mode, return the texture from the run-ahead instance
         if (main.config.runAhead > 0) {
-            return ahead.videoPort.getTexture();
+            return ahead->videoPort.getTexture();
         }
 
         // In run-behind mode, return a texture from the texture buffer
@@ -423,10 +416,109 @@ Emulator::getTexture() const
     return main.videoPort.getTexture();
 }
 
-void
-Emulator::put(const Command &cmd)
+const Texture &
+Emulator::getXrayTexture() const
 {
-    cmdQueue.put(cmd);
+    if (isRunning()) {
+
+        // In run-ahead mode, return the texture from the run-ahead instance
+        if (main.config.runAhead > 0) {
+            return ahead->videoPort.getXrayTexture();
+        }
+
+        // In run-behind mode, return a texture from the texture buffer
+        if (main.config.runAhead < 0) {
+            return main.videoPort.getXrayTexture(main.config.runAhead);
+        }
+    }
+
+    // Return the most recent texture from the main instance
+    return main.videoPort.getXrayTexture();
+}
+
+void
+Emulator::put(const Command &cmd, const string &str)
+{
+    cmdQueue.put(cmd, str);
+}
+
+void
+Emulator::put(const Command &cmd, const string &str, CmdQueue::Completion completion)
+{
+    cmdQueue.put(cmd, str, std::move(completion));
+}
+
+std::future<void>
+Emulator::send(const Command &cmd, const string &str)
+{
+    // The promise travels with the handler. If the handler is destroyed
+    // without having been called, get() throws std::future_error.
+    auto promise = std::make_shared<std::promise<void>>();
+    auto future = promise->get_future();
+
+    cmdQueue.put(cmd, str, [promise](std::exception_ptr error) {
+
+        if (error) { promise->set_exception(error); } else { promise->set_value(); }
+    });
+
+    return future;
+}
+
+void
+Emulator::call(const std::function<void()> &fn)
+{
+    // Throws if the emulator thread cannot carry out the request (see sendAndWait)
+    sendAndWait(Command(Cmd::CALL, i64(0), i64(&fn)));
+}
+
+void
+Emulator::callAsync(std::function<void()> fn, CmdQueue::Completion done)
+{
+    /* The function must outlive this call. It is kept alive by the completion
+     * handler, which the queue holds until the command has been carried out
+     * or dropped, so that nobody has to take care of freeing it.
+     */
+    auto holder = std::make_shared<std::function<void()>>(std::move(fn));
+
+    put(Command(Cmd::CALL, i64(0), i64(holder.get())), "",
+        [holder, done = std::move(done)](std::exception_ptr error) {
+
+        if (done) done(error);
+    });
+}
+
+void
+Emulator::sendAndWait(const Command &cmd, const string &str)
+{
+    // Refuse to wait if the command would never be carried out
+    if (isEmulatorThread()) {
+        throw CoreError(CoreError::NOT_LAUNCHED, "The emulator thread cannot wait for itself.");
+    }
+
+    if (!isLaunched()) {
+        throw CoreError(CoreError::NOT_LAUNCHED);
+    }
+    if (isHalted()) {
+        throw CoreError(CoreError::NOT_LAUNCHED, "The emulator thread has been halted.");
+    }
+    // The command would never be carried out while this thread keeps the emulator suspended
+    if (isSuspendedByCurrentThread()) {
+        throw CoreError(CoreError::NOT_LAUNCHED, "The emulator thread is suspended by the calling thread.");
+    }
+
+    auto future = send(cmd, str);
+
+    // The thread sleeps between frames, so nudge it rather than wait for it
+    wakeUp();
+
+    // Wait, but keep an eye on the thread, which might halt in the meantime
+    while (future.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+
+        if (isHalted()) throw CoreError(CoreError::NOT_LAUNCHED, "The emulator thread has been halted.");
+    }
+
+    // Rethrows the exception of a failed command
+    future.get();
 }
 
 }

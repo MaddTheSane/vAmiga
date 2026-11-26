@@ -89,11 +89,14 @@ enum Failure {
     case cantExport(url: URL)
     case cantInsert
     case cantLaunch
+    case cantLoadIntoMemory
     case cantOpen(url: URL)
     case cantRecord
     case cantRestore
+    case cantConfigure
     case cantRun
     case cantSaveRoms
+    case cantSaveSnapshot
     case cantWriteThrough
     case noMetalSupport
     case unsupportedOSVersion
@@ -153,6 +156,9 @@ enum Failure {
         case .cantInsert:
             return "Failed to insert disk."
 
+        case .cantLoadIntoMemory:
+            return "Failed to keep this hard drive in memory."
+
         case .cantLaunch:
             return "Failed to lauch the emulator." +
             "An unexpected exception has interrupted the internal startup procedure."
@@ -166,12 +172,18 @@ enum Failure {
         case .cantRestore:
             return "Failed to restore snapshot."
             
+        case .cantConfigure:
+            return "Failed to change the configuration."
+
         case .cantRun:
             return "Configuration error"
             
         case .cantSaveRoms:
             return "Failed to save Roms."
             
+        case .cantSaveSnapshot:
+            return "Failed to save snapshot."
+
         case .cantWriteThrough:
             return "Unable to enable write-through mode."
 
@@ -388,7 +400,7 @@ extension MyDocument {
             alert.addButton(withTitle: "Cancel")
             
             if alert.runSheet(for: windowForSheet!) == .alertFirstButtonReturn {
-                emu.powerOff()
+                emu.powerOffAsync()
             } else {
                 return false
             }

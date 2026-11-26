@@ -809,6 +809,7 @@ extension DefaultsProxy {
         
         loginfo(.defaults)
         
+        remove(.MEM_BUS_WIDTH)
         remove(.MEM_CHIP_RAM)
         remove(.MEM_SLOW_RAM)
         remove(.MEM_FAST_RAM)
@@ -828,6 +829,7 @@ extension Configuration {
         
         emu?.suspend()
         
+        defaults.set(.MEM_BUS_WIDTH, busWidth)
         defaults.set(.MEM_CHIP_RAM, chipRam)
         defaults.set(.MEM_SLOW_RAM, slowRam)
         defaults.set(.MEM_FAST_RAM, fastRam)
@@ -846,6 +848,7 @@ extension Configuration {
         
         emu?.suspend()
         
+        busWidth = defaults.get(.MEM_BUS_WIDTH)
         chipRam = defaults.get(.MEM_CHIP_RAM)
         slowRam = defaults.get(.MEM_SLOW_RAM)
         fastRam = defaults.get(.MEM_FAST_RAM)
@@ -1024,13 +1027,9 @@ extension DefaultsProxy {
         remove(.AMIGA_VSYNC)
         remove(.AMIGA_SPEED_BOOST)
         remove(.AMIGA_RUN_AHEAD)
-        remove(.DENISE_CLX_SPR_SPR)
-        remove(.DENISE_CLX_SPR_PLF)
-        remove(.DENISE_CLX_PLF_PLF)
         remove(.DENISE_FRAME_SKIPPING)
         remove(.CIA_IDLE_SLEEP, [0, 1])
         remove(.AUD_FASTPATH)
-        remove(.AMIGA_WS_COMPRESSION)
     }
 }
 
@@ -1052,7 +1051,6 @@ extension Configuration {
         frameSkipping = defaults.get(.DENISE_FRAME_SKIPPING)
         ciaIdleSleep = defaults.get(.CIA_IDLE_SLEEP) != 0
         audioFastPath = defaults.get(.AUD_FASTPATH) != 0
-        wsCompressor = defaults.get(.AMIGA_WS_COMPRESSION)
         
         emu?.resume()
     }
@@ -1072,7 +1070,6 @@ extension Configuration {
         defaults.set(.DENISE_FRAME_SKIPPING, frameSkipping)
         defaults.set(.CIA_IDLE_SLEEP, [0,1], ciaIdleSleep)
         defaults.set(.AUD_FASTPATH, audioFastPath)
-        defaults.set(.AMIGA_WS_COMPRESSION, wsCompressor)
         defaults.save()
         
         emu?.resume()
@@ -1320,8 +1317,8 @@ extension Keys {
          static let bloomRadius        = "Shaders.BloonRadius"
          static let bloomBrightness    = "Shaders.BloomBrightness"
          static let bloomWeight        = "Shaders.BloomWeight"
-         static let flicker            = "Shaders.Flicker"
-         static let flickerWeight      = "Shaders.FlickerWeight"
+         static let flickerFixer       = "Shaders.FlickerFixer"
+         static let flickerJitter      = "Shaders.FlickerJitter"
          static let dotMask            = "Shaders.DotMask"
          static let dotMaskBrightness  = "Shaders.DotMaskBrightness"
          static let scanlines          = "Shaders.Scanlines"
@@ -1415,8 +1412,8 @@ extension DefaultsProxy {
         remove(.MON_DISALIGNMENT)
         remove(.MON_DISALIGNMENT_H)
         remove(.MON_DISALIGNMENT_V)
-        remove(.MON_FLICKER)
-        remove(.MON_FLICKER_WEIGHT)
+        remove(.MON_FLICKER_FIXER)
+        remove(.MON_FLICKER_JITTER)
     }
 }
 
@@ -1487,8 +1484,8 @@ extension Configuration {
         defaults.set(.MON_BLOOM_RADIUS, bloomRadius)
         defaults.set(.MON_BLOOM_BRIGHTNESS, bloomBrightness)
         defaults.set(.MON_BLOOM_WEIGHT, bloomWeight)
-        defaults.set(.MON_FLICKER, flicker)
-        defaults.set(.MON_FLICKER_WEIGHT, flickerWeight)
+        defaults.set(.MON_FLICKER_FIXER, flickerFixer)
+        defaults.set(.MON_FLICKER_JITTER, flickerJitter)
         defaults.set(.MON_DOTMASK, dotMask)
         defaults.set(.MON_DOTMASK_BRIGHTNESS, dotMaskBrightness)
         defaults.set(.MON_SCANLINES, scanlines)
@@ -1559,8 +1556,8 @@ extension Configuration {
         bloomRadius = defaults.get(.MON_BLOOM_RADIUS)
         bloomBrightness = defaults.get(.MON_BLOOM_BRIGHTNESS)
         bloomWeight = defaults.get(.MON_BLOOM_WEIGHT)
-        flicker = defaults.get(.MON_FLICKER)
-        flickerWeight = defaults.get(.MON_FLICKER_WEIGHT)
+        flickerFixer = defaults.get(.MON_FLICKER_FIXER)
+        flickerJitter = defaults.get(.MON_FLICKER_JITTER)
         dotMask = defaults.get(.MON_DOTMASK)
         dotMaskBrightness = defaults.get(.MON_DOTMASK_BRIGHTNESS)
         scanlines = defaults.get(.MON_SCANLINES)

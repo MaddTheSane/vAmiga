@@ -14,6 +14,7 @@
 #include "utl/chrono.h"
 #include "utl/concurrency.h"
 #include <thread>
+#include <atomic>
 #include <latch>
 
 namespace vamiga {
@@ -23,7 +24,7 @@ namespace vamiga {
  *  execution in the middle of frame. This happens when a breakpoint or
  *  watchpoint is hit, or when the CPU halts due to the execution of a jamming
  *  instruction */
-typedef GenericException<long> StateChangeException;
+typedef GenericException<i64> StateChangeException;
 
 /** Implements the emulator's state model.
  *  This class is one of the base classes of the Emulator class and provides
@@ -51,8 +52,13 @@ protected:
     u8 warp = 0;
     u8 track = 0;
 
+    // The thread that has suspended the emulator (a default id if there is none)
+    mutable std::atomic<std::thread::id> suspender { };
+
+    // The number of nested suspensions (only accessed by the suspending thread)
+    mutable isize suspendDepth = 0;
+
     // Counters
-    mutable isize suspendCounter = 0;
     isize frameCounter = 0;
     isize statsCounter = 0;
 
@@ -152,7 +158,11 @@ public:
 
     /** Returns the current suspension state.
      */
-    bool isSuspended() const { return suspendCounter > 0; }
+    bool isSuspended() const { return suspender.load() != std::thread::id(); }
+
+    /** Returns true if the calling thread has suspended the emulator.
+     */
+    bool isSuspendedByCurrentThread() const { return suspender.load() == std::this_thread::get_id(); }
     
     /** Suspends the thread.
      *  The thread is temporarily suspended
@@ -179,10 +189,10 @@ public:
     void pause();
     void halt();
 
-    void warpOn(isize source = 0);
-    void warpOff(isize source = 0);
-    void trackOn(isize source = 0);
-    void trackOff(isize source = 0);
+    void warpOn(isize source);
+    void warpOff(isize source);
+    void trackOn(isize source);
+    void trackOff(isize source);
 
     // Signals a state transition
     virtual void _powerOn() = 0;
@@ -198,7 +208,7 @@ public:
 private:
 
     // Returns if the emulator is ready to runs, throws an exception otherwise
-    virtual void isReady() = 0;
+    virtual void checkReady() = 0;
 
 
     //

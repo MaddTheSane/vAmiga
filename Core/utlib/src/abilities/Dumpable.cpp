@@ -8,6 +8,7 @@
 // -----------------------------------------------------------------------------
 
 #include "utl/abilities/Dumpable.h"
+#include "utl/hints.h"
 #include "utl/support/Strings.h"
 
 namespace utl {
@@ -75,15 +76,18 @@ Dumpable::dataProvider(std::span<const u8> span)
 void
 Dumpable::dump(std::ostream &os, const DumpOpt &opt, const DumpFmt &fmt, DataProvider reader)
 {
-    dump(os, opt, fmt.fmt(), reader);
+    dump(os, opt, fmt.fmt(), reader, fmt.nr.value_or(0), fmt.offset.value_or(0));
 }
 
 void
-Dumpable::dump(std::ostream &os, const DumpOpt &opt, const string &fmt, DataProvider reader)
+Dumpable::dump(std::ostream &os, const DumpOpt &opt, const string &fmt, DataProvider reader,
+               isize nrStart, isize offsetStart)
 {
     bool ctrl = false;
     int ccnt = 0, bcnt = 0, lcnt = 0, wcnt = 0;
     char c;
+
+    auto isPrint = [&](int ch) { return opt.printable ? opt.printable(ch) : isprint(ch) != 0; };
 
     auto out = [&](optional<isize> value, isize size, isize base = 0) {
 
@@ -99,18 +103,32 @@ Dumpable::dump(std::ostream &os, const DumpOpt &opt, const string &fmt, DataProv
 
         if (value.has_value()) {
 
-            if (base == 8)  os << std::setw(w) << std::setfill(' ') << std::oct << *value;
-            if (base == 10) os << std::setw(w) << std::setfill(' ') << std::dec << *value;
-            if (base == 16) os << std::setw(w) << std::setfill('0') << std::hex << *value << std::setfill(' ');
+            if (base == 8)  os << std::setw(w) << std::setfill(opt.pad) << std::oct << *value;
+            if (base == 10) os << std::setw(w) << std::setfill(opt.pad) << std::dec << *value;
+            if (base == 16) {
+                os << std::setw(w) << std::setfill('0') << std::hex;
+                os << (opt.uppercase ? std::uppercase : std::nouppercase) << *value;
+                os << std::nouppercase << std::setfill(' ');
+            }
 
         } else {
 
-            os << std::setw(w) << " ";
+            os << string(w, opt.missing);
         }
     };
 
     // Continue as long as data is available
     while (reader(bcnt, 1).has_value() && reader(ccnt, 1).has_value()) {
+
+        /* Bail out if the previous line consumed nothing.
+         *
+         * Only the data and ASCII directives advance bcnt/ccnt, so a format
+         * string carrying neither -- which fmt() produces for size == 0 and
+         * ascii == false -- would spin here forever. The defaults on DumpFmt
+         * make that unreachable through the normal entry points, but a caller
+         * can still hand us a format string directly.
+         */
+        const auto before = bcnt + ccnt;
 
         // Rewind to the beginning of the format string
         const char *p = fmt.c_str();
@@ -136,18 +154,18 @@ Dumpable::dump(std::ostream &os, const DumpOpt &opt, const string &fmt, DataProv
 
                 case 'n': // Line number
 
-                    os << std::setw(wcnt) << std::setfill(' ') << std::dec << lcnt;
+                    os << std::setw(wcnt) << std::setfill(' ') << std::dec << (nrStart + lcnt);
                     break;
 
                 case 'p': // Buffer offset
 
-                    out(std::max(bcnt, ccnt), 4, 16);
+                    out(offsetStart + std::max(bcnt, ccnt), 4, 16);
                     break;
 
                 case 'a': // Character
 
                     if (auto val = reader(ccnt, 1); val.has_value()) {
-                        os << (val == '\n' || isprint(int(*val)) ? char(*val) : ' ');
+                        os << (val == '\n' || isPrint(int(*val)) ? char(*val) : ' ');
                         ccnt += 1;
                     } else {
                         os << ' ';
@@ -157,7 +175,7 @@ Dumpable::dump(std::ostream &os, const DumpOpt &opt, const string &fmt, DataProv
                 case 'c': // Character
 
                     if (auto val = reader(ccnt, 1); val.has_value()) {
-                        os << (isprint(int(*val)) ? char(*val) : '.');
+                        os << (isPrint(int(*val)) ? char(*val) : '.');
                         ccnt += 1;
                     } else {
                         os << ' ';
@@ -188,6 +206,8 @@ Dumpable::dump(std::ostream &os, const DumpOpt &opt, const string &fmt, DataProv
 
             ctrl = false;
         }
+
+        if (bcnt + ccnt == before) break;
     }
 }
 

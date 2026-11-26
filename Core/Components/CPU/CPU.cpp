@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "CmdQueue.h"
 #include "Emulator.h"
 #include "CPU.h"
@@ -79,6 +79,12 @@ Moira::read16(u32 addr) const
     return mem.peek16<Accessor::CPU>(addr);
 }
 
+u32
+Moira::read32(u32 addr) const
+{
+    return mem.peek32<Accessor::CPU>(addr);
+}
+
 u16
 Moira::read16Dasm(u32 addr) const
 {
@@ -99,7 +105,7 @@ Moira::read16OnReset(u32 addr) const
 void
 Moira::write8(u32 addr, u8 val) const
 {
-    if constexpr (debug::XFILES) {
+    if CONSTEXPR (LOG_XFILES != LOG_OFF) {
         if (addr - reg.pc < 5) xfiles("write8 close to PC %x\n", reg.pc);
     }
     mem.poke8 <Accessor::CPU> (addr, val);
@@ -108,10 +114,25 @@ Moira::write8(u32 addr, u8 val) const
 void
 Moira::write16(u32 addr, u16 val) const
 {
-    if constexpr (debug::XFILES) {
+    if CONSTEXPR (LOG_XFILES != LOG_OFF) {
         if (addr - reg.pc < 5) xfiles("write16 close to PC %x\n", reg.pc);
     }
     mem.poke16 <Accessor::CPU> (addr, val);
+}
+
+void
+Moira::write32(u32 addr, u32 val) const
+{
+    if CONSTEXPR (LOG_XFILES != LOG_OFF) {
+        if (addr - reg.pc < 5) xfiles("write32 close to PC %x\n", reg.pc);
+    }
+    mem.poke32 <Accessor::CPU> (addr, val);
+}
+
+u8
+Moira::dsack(u32 addr) const
+{
+    return mem.dsack(addr);
 }
 
 u16
@@ -170,6 +191,22 @@ Moira::didExecute(const char *func, Instr I, Mode M, Size S, u16 opcode)
 }
 
 void
+Moira::didLogInstruction(const Registers &reg)
+{
+    if CONSTEXPR (TRACE_FRAME != -1) {
+
+        if (agnus.pos.frame == TRACE_FRAME) {
+
+            char sr[18], instr[128];
+            disassembleSR(sr, reg.sr);
+            disassemble(instr, reg.pc0);
+            
+            logmsg(LOG_TRACE, "%s  %s\n", sr, instr);
+        }
+    }
+}
+
+void
 Moira::willExecute(M68kException exc, u16 vector)
 {
     /*
@@ -206,7 +243,7 @@ Moira::didExecute(M68kException exc, u16 vector)
 void
 Moira::cpuDidReset()
 {
-
+    emulator.isTracking() ? debugger.enableLogging() : debugger.disableLogging();
 }
 
 void
@@ -218,7 +255,7 @@ Moira::cpuDidHalt()
 void
 Moira::willInterrupt(u8 level)
 {
-    loginfo(INT_DEBUG, "Executing level %d IRQ\n", level);
+    logmsg(LOG_INT, "Executing level %d IRQ\n", level);
 }
 
 void
@@ -227,7 +264,7 @@ Moira::didJumpToVector(int nr, u32 addr)
     bool isIrqException = nr >= 24 && nr <= 31;
 
     if (isIrqException) {
-        logdebug(INT_DEBUG, "Exception %d: Changing PC to %x\n", nr, addr);
+        logmsg(LOG_INT, "Exception %d: Changing PC to %x\n", nr, addr);
     }
 }
 
@@ -298,6 +335,7 @@ CPU::getOption(Opt option) const
         case Opt::CPU_DASM_NUMBERS:  return (long)config.dasmNumbers;
         case Opt::CPU_OVERCLOCKING:  return (long)config.overclocking;
         case Opt::CPU_RESET_VAL:     return (long)config.regResetVal;
+        case Opt::CPU_START_DELAY:   return (long)config.startDelay;
 
         default:
             fatalError;
@@ -340,6 +378,13 @@ CPU::checkOption(Opt opt, i64 value)
         case Opt::CPU_OVERCLOCKING:
         case Opt::CPU_RESET_VAL:
 
+            return;
+
+        case Opt::CPU_START_DELAY:
+
+            if (value < 0 || value > 1000) {
+                throw CoreError(CoreError::OPT_INV_ARG, "0...1000");
+            }
             return;
 
         default:
@@ -413,6 +458,11 @@ CPU::setOption(Opt option, i64 value)
             config.regResetVal = u32(value);
             return;
 
+        case Opt::CPU_START_DELAY:
+
+            config.startDelay = isize(value);
+            return;
+
         default:
             fatalError;
     }
@@ -436,6 +486,9 @@ CPU::_didReset(bool hard)
         // Remove all recorded instructions and set the log flag if needed
         debugger.clearLog();
         if (emulator.isTracking()) flags |= moira::State::LOGGING;
+
+        // Arm the frame tracer if the very first frame is to be traced
+        if CONSTEXPR (TRACE_FRAME == 0) emulator.trackOn(TRACE_SOURCE);
 
     } else {
         
@@ -645,14 +698,14 @@ CPU::_dump(Category category, std::ostream &os) const
 void
 CPU::_trackOn()
 {
-    loginfo(RUN_DEBUG, "Enabling debug mode\n");
+    logmsg(LOG_RUN, "Enabling debug mode\n");
     debugger.enableLogging();
 }
 
 void
 CPU::_trackOff()
 {
-    loginfo(RUN_DEBUG, "Disabling debug mode\n");
+    logmsg(LOG_RUN, "Disabling debug mode\n");
     debugger.disableLogging();
 }
 
@@ -672,6 +725,9 @@ CPU::_didLoad()
      */
     debugger.breakpoints.setNeedsCheck(debugger.breakpoints.elements() != 0);
     debugger.watchpoints.setNeedsCheck(debugger.watchpoints.elements() != 0);
+    
+    // Restore the correct logging state
+    emulator.isTracking() ? debugger.enableLogging() : debugger.disableLogging();
 }
 
 void
@@ -685,114 +741,113 @@ CPU::resyncOverclockedCpu()
     }
 }
 
-const char *
-CPU::disassembleRecordedInstr(isize i, isize *len) const
+void
+CPU::eofHandler()
 {
-    return disassembleInstr(debugger.logEntryAbs((int)i).pc0, len);
-}
-const char *
-CPU::disassembleRecordedWords(isize i, isize len) const
-{
-    return disassembleWords(debugger.logEntryAbs((int)i).pc0, len);
+    if CONSTEXPR (TRACE_FRAME != -1) {
+
+        if (agnus.pos.frame == TRACE_FRAME) {
+
+            emulator.trackOn(TRACE_SOURCE);
+            
+        } else if (agnus.pos.frame == TRACE_FRAME + 1) {
+            
+            emulator.trackOff(TRACE_SOURCE);
+        }
+        
+#ifndef NDEBUG
+        if (agnus.pos.frame == TRACE_FRAME) {
+
+            LOG_INT    = LOG_TRACE;
+            LOG_INTREG = LOG_TRACE;
+            LOG_BPLREG = LOG_TRACE;
+            
+        } else if (agnus.pos.frame == TRACE_FRAME + 1) {
+            
+            LOG_INT    = LOG_OFF;
+            LOG_INTREG = LOG_OFF;
+            LOG_BPLREG = LOG_OFF;
+        }
+#endif
+
+    }
 }
 
-const char *
-CPU::disassembleRecordedFlags(isize i) const
+string
+CPU::disass(const string &fmt, u32 addr, isize *len) const
 {
-    static char result[18];
-    
-    disassembleSR(result, debugger.logEntryAbs((int)i).sr);
+    return disass(fmt, addr, reg, len);
+}
+
+string
+CPU::disassRecorded(const string &fmt, isize nr, isize *len) const
+{
+    auto &entry = debugger.logEntryAbs((int)nr);
+    return disass(fmt, entry.pc0, entry, len);
+}
+
+string
+CPU::disass(const string &fmt, u32 addr, const moira::Registers &regs, isize *len) const
+{
+    string result;
+    char buffer[256];
+
+    // The instruction length is only computed if it is needed
+    int bytes = -1;
+    auto length = [&]() {
+
+        if (bytes < 0) { char tmp[128]; bytes = disassemble(tmp, addr); }
+        return bytes;
+    };
+
+    for (usize i = 0; i < fmt.size(); i++) {
+
+        if (fmt[i] != '%') { result += fmt[i]; continue; }
+
+        // Parse the number in front of the directive
+        isize num = 0; bool hasNum = false;
+        while (++i < fmt.size() && isdigit(fmt[i])) { num = 10 * num + (fmt[i] - '0'); hasNum = true; }
+        if (i >= fmt.size()) throw CoreError(CoreError::OPT_INV_ARG, "A directive after %");
+
+        // Pads the output to the requested width
+        auto pad = [&](const char *text) {
+
+            result += text;
+            for (isize n = isize(strlen(text)); n < num; n++) result += ' ';
+        };
+
+        switch (fmt[i]) {
+
+            case 'p': dump24(buffer, addr); pad(buffer); break;
+            case 'b': dump16(buffer, addr, length() / 2); pad(buffer); break;
+            case 'i': bytes = disassemble(buffer, addr); pad(buffer); break;
+            case 'f': disassembleSR(buffer, regs.sr); pad(buffer); break;
+
+            case 'd':
+            case 'a':
+
+                if (!hasNum || num > 7) throw CoreError(CoreError::OPT_INV_ARG, "0...7 in front of d or a");
+                dump32(buffer, fmt[i] == 'd' ? regs.d[num] : regs.a[num]);
+                result += buffer;
+                break;
+
+            default:
+                throw CoreError(CoreError::OPT_INV_ARG, string("p, b, i, f, d, or a after %, not ") + fmt[i]);
+        }
+    }
+
+    if (len) *len = length();
     return result;
-}
-
-const char *
-CPU::disassembleRecordedPC(isize i) const
-{
-    static char result[16];
-
-    Moira::dump24(result, debugger.logEntryAbs((int)i).pc0);
-    return result;
-}
-
-const char *
-CPU::disassembleAddr(u32 addr) const
-{
-    static char result[16];
-
-    Moira::dump24(result, addr);
-    return result;
-}
-
-const char *
-CPU::disassembleWord(u16 value) const
-{
-    static char result[16];
-
-    Moira::dump16(result, value);
-    return result;
-}
-
-const char *
-CPU::disassembleInstr(u32 addr, isize *len) const
-{
-    static char result[128];
-
-    int l = disassemble(result, addr);
-
-    if (len) *len = (isize)l;
-    return result;
-}
-
-const char *
-CPU::disassembleWords(u32 addr, isize len) const
-{
-    static char result[64];
-
-    dump16(result, addr, (int)len);
-    return result;
-}
-
-const char *
-CPU::disassembleInstr(isize *len) const
-{
-    return disassembleInstr(reg.pc0, len);
-}
-
-const char *
-CPU::disassembleWords(isize len) const
-{
-    return disassembleWords(reg.pc0, len);
-}
-
-const char *
-CPU::disassemblePC() const
-{
-    return disassembleAddr(reg.pc0);
 }
 
 void
 CPU::dumpLogBuffer(std::ostream &os, isize count) const
 {
-    isize numBytes = 0;
     isize num = debugger.loggedInstructions();
 
     for (isize i = num - count; i < num ; i++) {
 
-        if (i >= 0) {
-
-            auto pc = disassembleRecordedPC(i);
-            auto instr = disassembleRecordedInstr(i, &numBytes);
-            auto flags = disassembleRecordedFlags(i);
-
-            os << std::setfill('0');
-            os << "   ";
-            os << std::right << std::setw(6) << pc;
-            os << "  ";
-            os << flags;
-            os << "  ";
-            os << instr;
-            os << std::endl;
-        }
+        if (i >= 0) os << "   " << disassRecorded("%p  %f  %i", i) << std::endl;
     }
 }
 
@@ -815,13 +870,9 @@ CPU::disassembleRange(std::ostream &os, std::pair<u32, u32> range, isize max) co
     isize numBytes = 0;
     auto pc = cpu.getPC0();
 
-    for (isize i = 0; i < max && addr <= range.second; i++, addr += numBytes) {
+    for (isize i = 0; i < max && addr <= range.second; i++, addr += u32(numBytes)) {
 
-        // auto pc = disassembleAddr(addr);
-        auto instr = disassembleInstr(addr, &numBytes);
-        auto data = disassembleWords(addr, numBytes / 2);
-
-        os << std::setfill(' ');
+        auto line = disass("%p  %15b   %i", addr, &numBytes);
 
         os << (addr == pc ? "->" : "  ");
 
@@ -833,12 +884,7 @@ CPU::disassembleRange(std::ostream &os, std::pair<u32, u32> range, isize max) co
             os << " ";
         }
 
-        os << std::right << std::setw(6) << disassembleAddr(addr);
-        os << "  ";
-        os << std::left << std::setw(15) << data;
-        os << "   ";
-        os << instr;
-        os << std::endl;
+        os << line << std::endl;
     }
 }
 
@@ -846,33 +892,6 @@ void
 CPU::jump(u32 addr)
 {
     debugger.jump(addr);
-}
-
-void
-CPU::processCommand(const Command &cmd)
-{
-    isize nr = isize(cmd.value);
-    u32 addr = u32(cmd.value);
-    auto guards = (GuardList *)cmd.sender;
-
-    switch (cmd.type) {
-
-        case Cmd::GUARD_SET_AT:      guards->setAt(addr); break;
-        case Cmd::GUARD_REMOVE_NR:   guards->remove(nr); break;
-        case Cmd::GUARD_MOVE_NR:     guards->moveTo(nr, u32(cmd.value2)); break;
-        case Cmd::GUARD_IGNORE_NR:   guards->ignore(nr, long(cmd.value2)); break;
-        case Cmd::GUARD_REMOVE_AT:   guards->removeAt(addr); break;
-        case Cmd::GUARD_REMOVE_ALL:  guards->removeAll(); break;
-        case Cmd::GUARD_ENABLE_NR:   guards->enable(nr); break;
-        case Cmd::GUARD_ENABLE_AT:   guards->enableAt(addr); break;
-        case Cmd::GUARD_ENABLE_ALL:  guards->enableAll(); break;
-        case Cmd::GUARD_DISABLE_NR:  guards->disable(nr); break;
-        case Cmd::GUARD_DISABLE_AT:  guards->disableAt(addr); break;
-        case Cmd::GUARD_DISABLE_ALL: guards->disableAll(); break;
-            
-        default:
-            fatalError;
-    }
 }
 
 }

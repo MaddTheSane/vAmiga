@@ -6,6 +6,7 @@
 //
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
+/// @file
 
 #pragma once
 
@@ -13,14 +14,15 @@
 
 namespace vamiga {
 
+/// State of the UART.
 typedef struct
 {
-    u16 serper;
-    isize baudRate;
-    u16 receiveBuffer;
-    u16 receiveShiftReg;
-    u16 transmitBuffer;
-    u16 transmitShiftReg;
+    u16 serper;                             ///< Serial period register (SERPER)
+    isize baudRate;                         ///< Baud rate
+    u16 receiveBuffer;                      ///< Receive buffer
+    u16 receiveShiftReg;                    ///< Receive shift register
+    u16 transmitBuffer;                     ///< Transmit buffer
+    u16 transmitShiftReg;                   ///< Transmit shift register
 }
 UARTInfo;
 

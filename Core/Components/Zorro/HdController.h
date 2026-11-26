@@ -48,19 +48,20 @@ class HdController : public ZorroBoard {
 
     Options options = {
 
-        Opt::HDC_CONNECT
+        Opt::HDC_CONNECT,
+        Opt::HDC_MB_LIMIT
     };
 
 public:
 
     // Result of the latest inspection
     utl::Backed<HdcInfo> info;
-    utl::Backed<HdcStats> metrics;
+    utl::Backed<HdcMetrics> metrics;
 
 private:
 
     // Current metrics
-    HdcStats _metrics = {};
+    HdcMetrics _metrics = {};
 
     // The hard drive this controller is connected to
     HardDrive &drive;
@@ -128,7 +129,8 @@ private:
 
         worker
 
-        << config.connected;
+        << config.connected
+        << config.mbLimit;
 
     } SERIALIZERS(serialize);
 
@@ -155,7 +157,7 @@ private:
 public:
 
     HdcInfo cacheInfo() const;
-    HdcStats cacheStats() const;
+    HdcMetrics cacheMetrics() const;
 
 
     //
@@ -227,7 +229,20 @@ public:
     void poke16(u32 addr, u16 value) override;
 
 private:
-    
+
+    /* The NSD command list, and where it lives.
+     *
+     * NSCMD_DEVICEQUERY has to hand the caller a pointer to the list of
+     * commands this device understands, and that list has to stay readable
+     * for as long as the device exists. It is served from the board's own
+     * address window, just behind the Rom and the magic registers (see
+     * spypeek16), so nothing has to be allocated on the Amiga side.
+     */
+    static const u16 *nsdCommands();
+    static isize nsdCommandCount();
+    static isize nsdCommandOffset();
+    u32 nsdCommandAddr() const;
+
     void processCmd(u32 ptr);
     void processInit(u32 ptr);
     void processResource(u32 ptr);

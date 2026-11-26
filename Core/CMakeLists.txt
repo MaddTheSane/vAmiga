@@ -26,10 +26,10 @@ else()
 endif()
 
 # Add the emulator library
-add_library(VACore VAmiga.cpp debug.cpp)
+add_library(VACore VAmiga.cpp vadebug.cpp)
 
 # Add the headless app
-add_executable(VAHeadless Headless.cpp debug.cpp)
+add_executable(VAHeadless Headless.cpp vadebug.cpp)
 target_link_libraries(VAHeadless PUBLIC VACore)
 
 # Specify compile options
@@ -63,29 +63,31 @@ add_subdirectory(utlib)
 add_subdirectory(Infrastructure)
 add_subdirectory(Components)
 add_subdirectory(Media)
+add_subdirectory(RemoteServers)
+add_subdirectory(RetroShell)
 add_subdirectory(Misc)
 add_subdirectory(Peripherals)
 add_subdirectory(Ports)
-add_subdirectory(RetroVault)
+add_subdirectory(rvlib)
 add_subdirectory(ThirdParty)
 
 # Add libraries
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
+set(VA_CORE_LIBRARIES utlib rvlib Threads::Threads)
+
 if(APPLE)
-    find_library(COREMIDI_FRAMEWORK CoreMIDI REQUIRED)
-    find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+  find_library(COREMIDI_FRAMEWORK CoreMIDI REQUIRED)
+  find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+
+  list(APPEND VA_CORE_LIBRARIES ${COREMIDI_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
 endif()
 
 # Link everything in a single call
 target_link_libraries(VACore
-    PUBLIC
-    utlib
-    RetroVault
-    Threads::Threads
-    $<$<PLATFORM_ID:Darwin>:${COREMIDI_FRAMEWORK}>
-    $<$<PLATFORM_ID:Darwin>:${COREFOUNDATION_FRAMEWORK}>
+  PUBLIC
+  ${VA_CORE_LIBRARIES}
 )
 
 # Link zlib if available

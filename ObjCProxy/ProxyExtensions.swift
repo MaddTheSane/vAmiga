@@ -26,10 +26,10 @@ extension AmigaProxy {
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func saveSnapshot(url: URL) throws {
+    func saveSnapshot(url: URL, compressor: Compressor) throws {
 
         let exception = ExceptionWrapper()
-        saveSnapshot(to: url, exception: exception)
+        saveSnapshot(to: url, compressor: compressor, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
@@ -45,33 +45,6 @@ extension AmigaProxy {
         let exception = ExceptionWrapper()
         saveWorkspace(url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
-    }
-}
-
-extension MakeWithBuffer {
-    
-    static func makeWith(buffer: UnsafeRawPointer, length: Int) throws -> Self {
-                
-        let exc = ExceptionWrapper()
-        let obj = make(withBuffer: buffer, length: length, exception: exc)
-        if exc.fault != 0 { throw AppError(exc) }
-        return obj!
-    }
-
-    static func make(with data: Data) throws -> Self {
-        
-        let exc = ExceptionWrapper()
-        let obj = make(with: data, exception: exc)
-        if exc.fault != 0 { throw AppError(exc) }
-        return obj!
-    }
-
-    private static func make(with data: Data, exception: ExceptionWrapper) -> Self? {
-        
-        return data.withUnsafeBytes { uwbp -> Self? in
-            
-            return make(withBuffer: uwbp.baseAddress!, length: uwbp.count, exception: exception)
-        }
     }
 }
 
@@ -141,24 +114,24 @@ extension EmulatorProxy {
         if exception.fault != 0 { throw AppError(exception) }
     }
     
-    func launch(_ listener: UnsafeRawPointer, _ callback: @escaping @convention(c) (UnsafeRawPointer?, Message) -> Void) throws
+    func launch(listener: MessageListener) throws
     {
         let exception = ExceptionWrapper()
-        launch(listener, function: callback, exception: exception)
+        launch(listener, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
     
-    func isReady() throws {
+    func checkReady() throws {
         
         let exception = ExceptionWrapper()
-        isReady(exception)
+        checkReady(exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
     
-    func run() throws {
+    func runAsync() throws {
         
         let exception = ExceptionWrapper()
-        run(exception)
+        runAsync(exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
@@ -287,6 +260,20 @@ extension HardDriveProxy {
 
         let exception = ExceptionWrapper()
         importFiles(url, exception: exception)
+        if exception.fault != 0 { throw AppError(exception) }
+    }
+
+    func loadIntoMemory() throws {
+
+        let exception = ExceptionWrapper()
+        load(intoMemory: exception)
+        if exception.fault != 0 { throw AppError(exception) }
+    }
+
+    func saveAs(url: URL) throws {
+
+        let exception = ExceptionWrapper()
+        save(as: url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
     
@@ -650,6 +637,7 @@ extension RemoteManagerProxy {
         count(info.gdbInfo)
         count(info.promInfo)
         count(info.serInfo)
+        count(info.mcpInfo)
 
         if numConnected > 0 { return Symbol.get(.serverConnected) }
         if numActive > 0 { return Symbol.get(.serverListening) }

@@ -6,6 +6,7 @@
 //
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
+/// @file
 
 #pragma once
 
@@ -13,16 +14,19 @@
 
 namespace vamiga {
 
-struct CoreError : public Error {
+/// Error thrown if a request does not match the state of the emulator.
+struct CoreError : public utl::Error {
 
     static constexpr long OK                =   0; ///< No error
     static constexpr long UNKNOWN           =   1; ///< Unclassified error condition
 
     // Execution state
-    static constexpr long LAUNCH            = 100; ///< Launch error
-    static constexpr long POWERED_OFF       = 101; ///< The emulator is powered off
-    static constexpr long POWERED_ON        = 102; ///< The emulator is powered on
-    static constexpr long RUNNING           = 103; ///< The emulator is running
+    static constexpr long LAUNCH_FAILED     = 100; ///< Launching the emulator thread failed
+    static constexpr long NOT_LAUNCHED      = 101; ///< The emulator thread is not running
+    static constexpr long ALREADY_LAUNCHED  = 102; ///< The emulator thread has been launched already
+    static constexpr long POWERED_OFF       = 103; ///< The emulator is powered off
+    static constexpr long POWERED_ON        = 104; ///< The emulator is powered on
+    static constexpr long RUNNING           = 105; ///< The emulator is running
 
     // Configuration
     static constexpr long OPT_UNSUPPORTED   = 200; ///< Unsupported configuration option
@@ -47,29 +51,25 @@ struct CoreError : public Error {
 
     // Memory
     static constexpr long OUT_OF_MEMORY     = 500; ///< Out of memory
-    static constexpr long CHIP_RAM_MISSING  = 501;
-    static constexpr long CHIP_RAM_LIMIT    = 502;
-    static constexpr long AROS_RAM_LIMIT    = 503;
-    static constexpr long ROM_MISSING       = 504;
-    static constexpr long AROS_NO_EXTROM    = 505;
-
+    static constexpr long CHIP_RAM_MISSING  = 501; ///< No Chip RAM is installed
+    static constexpr long CHIP_RAM_LIMIT    = 502; ///< The Agnus revision cannot address the selected amount of Chip RAM
+    static constexpr long AROS_RAM_LIMIT    = 503; ///< The Aros Kickstart needs more memory than installed
+    static constexpr long ROM_MISSING       = 504; ///< No Kickstart Rom is installed
+    static constexpr long AROS_NO_EXTROM    = 505; ///< The Aros Kickstart needs an Extension Rom, but none is installed
     // Hard drive controller
-    static constexpr long HDC_INIT          = 600;
-
+    static constexpr long HDC_INIT          = 600; ///< A hard drive could not be initialized
     // Debugger
-    static constexpr long REG_READ_ONLY     = 700;
-    static constexpr long REG_WRITE_ONLY    = 701;
-    static constexpr long REG_UNUSED        = 702;
-    static constexpr long ADDR_UNALIGNED    = 703;
-
+    static constexpr long REG_READ_ONLY     = 700; ///< The register is read-only
+    static constexpr long REG_WRITE_ONLY    = 701; ///< The register is write-only
+    static constexpr long REG_UNUSED        = 702; ///< The register is unused
+    static constexpr long ADDR_UNALIGNED    = 703; ///< The address is not aligned
     // OS Debugger
-    static constexpr long OSDB              = 800;
-    static constexpr long HUNK_BAD_COOKIE   = 801;
-    static constexpr long HUNK_BAD_HEADER   = 802;
-    static constexpr long HUNK_NO_SECTIONS  = 803;
-    static constexpr long HUNK_UNSUPPORTED  = 804;
-    static constexpr long HUNK_CORRUPTED    = 805;
-
+    static constexpr long OSDB              = 800; ///< The OS debugger reported an error
+    static constexpr long HUNK_BAD_COOKIE   = 801; ///< The hunk file has an invalid magic cookie
+    static constexpr long HUNK_BAD_HEADER   = 802; ///< The hunk file has a bad header
+    static constexpr long HUNK_NO_SECTIONS  = 803; ///< The hunk file contains no hunks
+    static constexpr long HUNK_UNSUPPORTED  = 804; ///< The hunk file contains an unsupported hunk
+    static constexpr long HUNK_CORRUPTED    = 805; ///< The hunk structure is corrupted
     const char *errstr() const noexcept override {
 
         switch (payload) {
@@ -77,7 +77,9 @@ struct CoreError : public Error {
             case OK:                          return "OK";
             case UNKNOWN:                     return "UNKNOWN";
 
-            case LAUNCH:                      return "LAUNCH";
+            case LAUNCH_FAILED:               return "LAUNCH_FAILED";
+            case NOT_LAUNCHED:                return "NOT_LAUNCHED";
+            case ALREADY_LAUNCHED:            return "ALREADY_LAUNCHED";
             case POWERED_OFF:                 return "POWERED_OFF";
             case POWERED_ON:                  return "POWERED_ON";
             case RUNNING:                     return "RUNNING";
@@ -124,10 +126,15 @@ struct CoreError : public Error {
         return "???";
     }
 
+    /// Creates an error with an error code and a descriptive string
     explicit CoreError(long fault, const string &s);
+    /// Creates an error with an error code and a descriptive string
     explicit CoreError(long fault, const char *s) : CoreError(fault, string(s)) { };
+    /// Creates an error with an error code and a file path
     explicit CoreError(long fault, const fs::path &p) : CoreError(fault, p.string()) { };
+    /// Creates an error with an error code and a number
     explicit CoreError(long fault, std::integral auto v) : CoreError(fault, std::to_string(v)) { };
+    /// Creates an error with an error code
     explicit CoreError(long fault) : CoreError(fault, "") { }
 };
 

@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "CIA.h"
 #include "Amiga.h"
 #include "Agnus.h"
@@ -65,7 +65,7 @@ CIA::operator << (SerResetter &worker)
     latchB = 0xFFFF;
 
     // UAE initializes CRB with 4 (which I think is wrong)
-    if constexpr (debug::MIMIC_UAE) crb = 0x4;
+    if CONSTEXPR (MIMIC_UAE) crb = 0x4;
 
     updatePA();
     updatePB();
@@ -186,13 +186,18 @@ CIA::cacheMetrics() const
     auto total = AS_CIA_CYCLES(agnus.clock);
     auto idle = idleTotal() + idleSince();
 
-    auto totalDiff = total - stats.totalCycles;
-    auto idleDiff = idle - stats.idleCycles;
+    auto totalDiff = total - prevTotalCycles;
+    auto idleDiff = idle - prevIdleCycles;
+
+    if (totalDiff < 0 || idleDiff < 0) { totalDiff = 0; idleDiff = 0; }
+
+    prevTotalCycles = total;
+    prevIdleCycles = idle;
 
     stats.totalCycles = total;
     stats.idleCycles = idle;
 
-    stats.idlePercentage =  totalDiff ? double(idleDiff) / double(totalDiff) : 1.0;
+    stats.idlePercentage = totalDiff ? double(idleDiff) / double(totalDiff) : 1.0;
 
     return stats;
 }
@@ -269,7 +274,7 @@ CIA::emulateFallingEdgeOnFlagPin()
 void
 CIA::emulateRisingEdgeOnCntPin()
 {
-    logdebug(CIASER_DEBUG, "emulateRisingEdgeOnCntPin\n");
+    logmsg(LOG_CIASER, "emulateRisingEdgeOnCntPin\n");
     
     wakeUp();
     cnt = 1;
@@ -283,9 +288,9 @@ CIA::emulateRisingEdgeOnCntPin()
     // Serial register
     if (!(cra & 0x40) /* input mode */ ) {
         
-        // loginfo("rising CNT: serCounter %d\n", serCounter);
+        // logmsg("rising CNT: serCounter %d\n", serCounter);
         if (serCounter == 0) serCounter = 8;
-        logdebug(CIASER_DEBUG, "Clocking in bit %d [%d]\n", sp, serCounter);
+        logmsg(LOG_CIASER, "Clocking in bit %d [%d]\n", sp, serCounter);
         
         // Shift in a bit from the SP line
         ssr = (u8)(ssr << 1) | (u8)sp;
@@ -294,7 +299,7 @@ CIA::emulateRisingEdgeOnCntPin()
         if (--serCounter == 0) {
             
             // Load the data register (SDR) with the shift register (SSR)
-            logdebug(CIASER_DEBUG, "Loading %x into sdr\n", sdr);
+            logmsg(LOG_CIASER, "Loading %x into sdr\n", sdr);
             delay |= CIASsrToSdr0; // sdr = ssr;
             
             // Trigger interrupt
@@ -306,7 +311,7 @@ CIA::emulateRisingEdgeOnCntPin()
 void
 CIA::emulateFallingEdgeOnCntPin()
 {
-    logdebug(CIASER_DEBUG, "emulateFallingEdgeOnCntPin\n");
+    logmsg(LOG_CIASER, "emulateFallingEdgeOnCntPin\n");
 
     wakeUp();
     cnt = 0;
@@ -333,7 +338,7 @@ CIA::reloadTimerB(u64 *delay)
 void
 CIA::triggerTimerIrq(u64 *delay)
 {
-    logdebug(CIA_DEBUG, "triggerTimerIrq()\n");
+    logmsg(LOG_CIA, "triggerTimerIrq()\n");
     *delay |= (*delay & CIAReadIcr0) ? CIASetInt0 : CIASetInt1;
     *delay |= (*delay & CIAReadIcr0) ? CIASetIcr0 : CIASetIcr1;
 }
@@ -341,7 +346,7 @@ CIA::triggerTimerIrq(u64 *delay)
 void
 CIA::triggerTodIrq(u64 *delay)
 {
-    logdebug(CIA_DEBUG, "triggerTodIrq()\n");
+    logmsg(LOG_CIA, "triggerTodIrq()\n");
     *delay |= CIASetInt0;
     *delay |= CIASetIcr0;
 }
@@ -349,7 +354,7 @@ CIA::triggerTodIrq(u64 *delay)
 void
 CIA::triggerFlagPinIrq(u64 *delay)
 {
-    logdebug(CIA_DEBUG, "triggerFlagPinIrq()\n");
+    logmsg(LOG_CIA, "triggerFlagPinIrq()\n");
     *delay |= CIASetInt0;
     *delay |= CIASetIcr0;
 }
@@ -357,7 +362,7 @@ CIA::triggerFlagPinIrq(u64 *delay)
 void
 CIA::triggerSerialIrq(u64 *delay)
 {
-    logdebug(CIA_DEBUG, "triggerSerialIrq()\n");
+    logmsg(LOG_CIA, "triggerSerialIrq()\n");
     *delay |= CIASetInt0;
     *delay |= CIASetIcr0;
 }
@@ -808,14 +813,14 @@ CIAA::_powerOff()
 void 
 CIAA::pullDownInterruptLine()
 {
-    logdebug(CIA_DEBUG, "Pulling down IRQ line\n");
+    logmsg(LOG_CIA, "Pulling down IRQ line\n");
     paula.raiseIrq(IrqSource::PORTS);
 }
 
 void 
 CIAA::releaseInterruptLine()
 {
-    logdebug(CIA_DEBUG, "Releasing IRQ line\n");
+    logmsg(LOG_CIA, "Releasing IRQ line\n");
 }
 
 //              -------
@@ -837,7 +842,7 @@ CIAA::updatePA()
     
     if (oldpa ^ pa) {
         
-        logdebug(DSKREG_DEBUG,
+        logmsg(LOG_DSKREG,
               "/FIR1: %d /FIR0: %d /RDY: %d /TK0: %d "
               "/WPRO: %d /CHNG: %d /LED: %d OVL: %d\n",
               !!(pa & 0x80), !!(pa & 0x40), !!(pa & 0x20), !!(pa & 0x10),
@@ -948,7 +953,7 @@ CIAA::portBexternal() const
 void
 CIAA::setKeyCode(u8 keyCode)
 {
-    logdebug(KBD_DEBUG, "setKeyCode: %x\n", keyCode);
+    logmsg(LOG_KBD, "setKeyCode: %x\n", keyCode);
     
     // Put the key code into the serial data register
     sdr = keyCode;
@@ -967,14 +972,14 @@ CIAA::setKeyCode(u8 keyCode)
 void 
 CIAB::pullDownInterruptLine()
 {
-    logdebug(CIA_DEBUG, "Pulling down IRQ line\n");
+    logmsg(LOG_CIA, "Pulling down IRQ line\n");
     paula.raiseIrq(IrqSource::EXTER);
 }
 
 void 
 CIAB::releaseInterruptLine()
 {
-    logdebug(CIA_DEBUG, "Releasing IRQ line\n");
+    logmsg(LOG_CIA, "Releasing IRQ line\n");
 }
 
 //                                 -------
@@ -1093,7 +1098,7 @@ CIAB::updatePB()
     // Notify the disk controller about the changed bits
     if (oldPB ^ pb) {
         
-        logdebug(DSKREG_DEBUG,
+        logmsg(LOG_DSKREG,
               "MTR: %d SEL3: %d SEL2: %d SEL1: %d "
               "SEL0: %d SIDE: %d DIR: %d STEP: %d\n",
               !!(pb & 0x80), !!(pb & 0x40), !!(pb & 0x20), !!(pb & 0x10),

@@ -52,29 +52,19 @@ class Console: Layer {
             
             // Commander console
             0: (NSColor(r: 0xCF, g: 0xCF, b: 0xFF, a: 0xFF),
-                // NSColor(r: 0xEF, g: 0xEF, b: 0xEF, a: 0xFF),
                 NSColor(r: 0x60, g: 0x60, b: 0x60, a: 0xD0)),
-            /*
-             0: (NSColor(r: 0xCF, g: 0xFF, b: 0xCF, a: 0xFF),
-             NSColor(r: 0x30, g: 0x90, b: 0x30, a: 0xD0)),
-             */
             
             // Debugger console
             1: (NSColor(r: 0xFF, g: 0xDF, b: 0xDF, a: 0xFF),
-                // NSColor(r: 0xEF, g: 0xEF, b: 0xEF, a: 0xFF),
                 NSColor(r: 0x60, g: 0x60, b: 0x60, a: 0xD0)),
-            /*
-             1: (NSColor(r: 0xFF, g: 0xCF, b: 0xCF, a: 0xFF),
-             NSColor(r: 0x90, g: 0x30, b: 0x30, a: 0xD0)),
-             */
+
             // Navigator console
             2: (NSColor(r: 0xDF, g: 0xFF, b: 0xDF, a: 0xFF),
-                // NSColor(r: 0xEF, g: 0xEF, b: 0xEF, a: 0xFF),
                 NSColor(r: 0x60, g: 0x60, b: 0x60, a: 0xD0)),
-            /*
-             2: (NSColor(r: 0xCF, g: 0xCF, b: 0xFF, a: 0xFF),
-             NSColor(r: 0x30, g: 0x30, b: 0x90, a: 0xD0))
-             */
+
+            // CBM Navigator console
+            3: (NSColor(r: 0xDF, g: 0xFF, b: 0xDF, a: 0xFF),
+                NSColor(r: 0x60, g: 0x60, b: 0x60, a: 0xD0)),
         ]
         
         guard let emu = emu else { return }
@@ -145,8 +135,8 @@ class Console: Layer {
         scrollView.frame.origin = CGPoint(x: origin.x, y: origin.y)
         
         let drawableSize = controller.metal.drawableSize
-        emu?.set(.HOST_FRAMEBUF_WIDTH, value: Int(drawableSize.width))
-        emu?.set(.HOST_FRAMEBUF_HEIGHT, value: Int(drawableSize.height))
+        emu?.setAsync(.HOST_FRAMEBUF_WIDTH, value: Int(drawableSize.width))
+        emu?.setAsync(.HOST_FRAMEBUF_HEIGHT, value: Int(drawableSize.height))
     }
     
     func keyDown(with event: NSEvent) {
@@ -171,7 +161,7 @@ class Console: Layer {
         case kVK_End: emu.retroShell.pressSpecialKey(.END, shift: shift)
         case kVK_Delete: emu.retroShell.pressSpecialKey(.BACKSPACE, shift: shift)
         case kVK_ForwardDelete: emu.retroShell.pressSpecialKey(.DEL, shift: shift)
-        case kVK_Return: emu.retroShell.pressSpecialKey(.RETURN, shift: shift)
+        case kVK_Return, kVK_ANSI_KeypadEnter: emu.retroShell.pressSpecialKey(.RETURN, shift: shift)
         case kVK_Tab: emu.retroShell.pressSpecialKey(.TAB, shift: shift)
         case kVK_Escape: close()
             

@@ -7,7 +7,8 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
+#include "Roms/RomManager.h"
 #include "Memory.h"
 #include "Emulator.h"
 #include "Agnus.h"
@@ -20,7 +21,6 @@
 #include "RomFile.h"
 #include "RTC.h"
 #include "ZorroManager.h"
-#include "RomDatabase.h"
 #include "MediaError.h"
 #include "utl/io.h"
 
@@ -34,6 +34,9 @@ Memory::Memory(Amiga& ref) : SubComponent(ref)
     };
 
     info.bind([this] { return cacheInfo(); } );
+    romTraits.bind([this] { return getRomTraits(Hashable::crc32(rom, config.romSize)); } );
+    womTraits.bind([this] { return getRomTraits(Hashable::crc32(wom, config.womSize)); } );
+    extTraits.bind([this] { return getRomTraits(Hashable::crc32(ext, config.extSize)); } );
 }
 
 void
@@ -48,19 +51,19 @@ Memory::_dump(Category category, std::ostream &os) const
 
     if (category == Category::State) {
 
-        auto romTraits = getRomTraits();
-        auto womTraits = getWomTraits();
-        auto extTraits = getExtTraits();
+        auto rt = getRomTraits();
+        auto wt = getWomTraits();
+        auto et = getExtTraits();
 
         os << tab("Rom");
-        os << hex(romTraits.crc) << " (CRC32)  ";
-        os << romTraits.title << " " << romTraits.released << std::endl;
+        os << hex(rt.crc) << " (CRC32)  ";
+        os << rt.title << " " << RomDateToString(rt.released) << std::endl;
         os << tab("Wom");
-        os << hex(womTraits.crc) << " (CRC32)  ";
-        os << womTraits.title << " " << womTraits.released << std::endl;
+        os << hex(wt.crc) << " (CRC32)  ";
+        os << wt.title << " " << RomDateToString(wt.released) << std::endl;
         os << tab("Extended Rom");
-        os << hex(extTraits.crc) << " (CRC32)  ";
-        os << extTraits.title << " " << extTraits.released << std::endl;
+        os << hex(et.crc) << " (CRC32)  ";
+        os << et.title << " " << RomDateToString(et.released) << std::endl;
         os << tab("Chip Ram");
         os << hex(Hashable::crc32(chip, config.chipSize)) << " (CRC32)  " << std::endl;
         os << tab("Slow Ram");
@@ -103,19 +106,19 @@ Memory::_initialize()
 {    
     if (auto romPath = Emulator::defaults.getRaw("ROM_PATH"); romPath != "") {
 
-        loginfo(CNF_DEBUG, "Trying to load Rom from %s...\n", romPath.c_str());
+        logmsg(LOG_CNF, "Trying to load Rom from %s...\n", romPath.c_str());
         
         try { loadRom(romPath); } catch (std::exception& e) {
-            loginfo(CNF_DEBUG, "Error: %s\n", e.what());
+            logmsg(LOG_CNF, "Error: %s\n", e.what());
         }
     }
     
     if (auto extPath = Emulator::defaults.getRaw("EXT_PATH"); extPath != "") {
 
-        loginfo(CNF_DEBUG, "Trying to load extension Rom from %s...\n", extPath.c_str());
+        logmsg(LOG_CNF, "Trying to load extension Rom from %s...\n", extPath.c_str());
         
         try { loadExt(extPath); } catch (std::exception& e) {
-            loginfo(CNF_DEBUG, "Error: %s\n", e.what());
+            logmsg(LOG_CNF, "Error: %s\n", e.what());
         }
     }
 }
@@ -125,16 +128,17 @@ Memory::getOption(Opt option) const
 {
     switch (option) {
             
+        case Opt::MEM_BUS_WIDTH:         return config.busWidth;
         case Opt::MEM_CHIP_RAM:          return config.chipSize / KB(1);
         case Opt::MEM_SLOW_RAM:          return config.slowSize / KB(1);
         case Opt::MEM_FAST_RAM:          return config.fastSize / KB(1);
         case Opt::MEM_EXT_START:         return config.extStart;
-        case Opt::MEM_SAVE_ROMS:         return config.saveRoms;
         case Opt::MEM_SLOW_RAM_DELAY:    return config.slowRamDelay;
         case Opt::MEM_SLOW_RAM_MIRROR:   return config.slowRamMirror;
         case Opt::MEM_BANKMAP:           return (i64)config.bankMap;
         case Opt::MEM_UNMAPPING_TYPE:    return (i64)config.unmappingType;
         case Opt::MEM_RAM_INIT_PATTERN:  return (i64)config.ramInitPattern;
+        case Opt::MEM_SAVE_ROMS:         return config.saveRoms;
 
         default:
             fatalError;
@@ -146,6 +150,13 @@ Memory::checkOption(Opt opt, i64 value)
 {
     switch (opt) {
 
+        case Opt::MEM_BUS_WIDTH:
+
+            if (value != 16 && value != 32) {
+                throw CoreError(CoreError::OPT_INV_ARG, "16 or 32");
+            }
+            return;
+            
         case Opt::MEM_CHIP_RAM:
 
             if (!isPoweredOff()) {
@@ -161,7 +172,7 @@ Memory::checkOption(Opt opt, i64 value)
             if (!isPoweredOff()) {
                 throw CoreError(CoreError::OPT_LOCKED);
             }
-            if ((value % 256) != 0 || value > 1536) {
+            if (value % 256 != 0 || value > 1536) {
                 throw CoreError(CoreError::OPT_INV_ARG, "0, 256, 512, ..., 1536");
             }
             return;
@@ -171,7 +182,7 @@ Memory::checkOption(Opt opt, i64 value)
             if (!isPoweredOff()) {
                 throw CoreError(CoreError::OPT_LOCKED);
             }
-            if ((value % 64) != 0 || value > 8192) {
+            if (value % 64 != 0 || value > 8192) {
                 throw CoreError(CoreError::OPT_INV_ARG, "0, 64, 128, ..., 8192");
             }
             return;
@@ -186,7 +197,6 @@ Memory::checkOption(Opt opt, i64 value)
             }
             return;
 
-        case Opt::MEM_SAVE_ROMS:
         case Opt::MEM_SLOW_RAM_DELAY:
         case Opt::MEM_SLOW_RAM_MIRROR:
 
@@ -213,6 +223,10 @@ Memory::checkOption(Opt opt, i64 value)
             }
             return;
 
+        case Opt::MEM_SAVE_ROMS:
+            
+            return;
+
         default:
             throw CoreError(CoreError::OPT_UNSUPPORTED);
     }
@@ -223,7 +237,12 @@ void
 Memory::setOption(Opt option, i64 value)
 {
     switch (option) {
-            
+
+        case Opt::MEM_BUS_WIDTH:
+
+            config.busWidth = (u8)value;
+            return;
+
         case Opt::MEM_CHIP_RAM:
 
             mem.allocChip((i32)KB(value));
@@ -245,11 +264,6 @@ Memory::setOption(Opt option, i64 value)
             updateMemSrcTables();
             return;
             
-        case Opt::MEM_SAVE_ROMS:
-
-            config.saveRoms = value;
-            return;
-
         case Opt::MEM_SLOW_RAM_DELAY:
 
 
@@ -278,6 +292,11 @@ Memory::setOption(Opt option, i64 value)
             if (isPoweredOff()) fillRamWithInitPattern();
             return;
 
+        case Opt::MEM_SAVE_ROMS:
+
+            config.saveRoms = value;
+            return;
+            
         default:
             fatalError;
     }
@@ -411,6 +430,9 @@ Memory::operator << (SerReader &worker)
     worker.copy(rom, romSize);
     worker.copy(wom, womSize);
     worker.copy(ext, extSize);
+    romTraits.invalidate();
+    womTraits.invalidate();
+    extTraits.invalidate();
     worker.copy(chip, chipSize);
     worker.copy(slow, slowSize);
     worker.copy(fast, fastSize);
@@ -471,23 +493,23 @@ Memory::cacheInfo() const
 }
 
 void
-Memory::_isReady() const
+Memory::_checkReady() const
 {    
     auto traits = getRomTraits();
 
     bool hasRom = traits.crc != 0;
     bool hasAros = traits.vendor == RomVendor::AROS;
 
-    if (!hasRom || force::ROM_MISSING) {
+    if (!hasRom || ROM_MISSING) {
         throw CoreError(CoreError::ROM_MISSING);
     }
-    if (!chip || force::CHIP_RAM_MISSING) {
+    if (!chip || CHIP_RAM_MISSING) {
         throw CoreError(CoreError::CHIP_RAM_MISSING);
     }
-    if ((hasAros && !ext) || force::AROS_NO_EXTROM) {
+    if ((hasAros && !ext) || AROS_NO_EXTROM) {
         throw CoreError(CoreError::AROS_NO_EXTROM);
     }
-    if ((hasAros && ramSize() < MB(1)) || force::AROS_RAM_LIMIT) {
+    if ((hasAros && ramSize() < MB(1)) || AROS_RAM_LIMIT) {
         throw CoreError(CoreError::AROS_RAM_LIMIT);
     }
 }
@@ -552,6 +574,7 @@ Memory::allocRom(i32 bytes, bool update)
 {
     config.romSize = bytes;
     alloc(romAllocator, bytes, romMask, update);
+    romTraits.invalidate();
 }
 
 void
@@ -559,6 +582,7 @@ Memory::allocWom(i32 bytes, bool update)
 {
     config.womSize = bytes;
     alloc(womAllocator, bytes, womMask, update);
+    womTraits.invalidate();
 }
 
 void
@@ -566,6 +590,7 @@ Memory::allocExt(i32 bytes, bool update)
 {
     config.extSize = bytes;
     alloc(extAllocator, bytes, extMask, update);
+    extTraits.invalidate();
 }
 
 void
@@ -623,55 +648,51 @@ Memory::fillRamWithInitPattern()
     }
 }
 
-const RomTraits &
+RomTraits
 Memory::getRomTraits(u32 crc)
 {
-    static RomTraits fallback;
-
     // Crawl through the Rom database
-    for (auto &traits : roms) if (traits.crc == crc) return traits;
+    if (auto traits = retro::vault::RomManager::shared().resolveCRC32(crc)) return *traits;
 
-    fallback = RomTraits {
+    return RomTraits {
 
         .crc = crc,
         .title = crc ? "Unknown ROM" : "",
         .revision = "",
-        .released = "",
-        .model = "",
-        .vendor = RomVendor::OTHER
+        .platform = RomPlatform::Amiga,
+        .vendor = RomVendor::UNKNOWN,
+        .type = RomType::UNKNOWN
     };
-
-    return fallback;
 }
 
-const RomTraits &
+RomTraits
 Memory::getRomTraits() const
 {
-    return getRomTraits(Hashable::crc32(rom, config.romSize));
+    return romTraits.backed();
 }
 
-const RomTraits &
+RomTraits
 Memory::getWomTraits() const
 {
-    return getRomTraits(Hashable::crc32(wom, config.womSize));
+    return womTraits.backed();
 }
 
-const RomTraits &
+RomTraits
 Memory::getExtTraits() const
 {
-    return getRomTraits(Hashable::crc32(ext, config.extSize));
+    return extTraits.backed();
 }
 
 u32
 Memory::romFingerprint() const
 {
-    return Hashable::crc32(rom, config.romSize);
+    return romTraits.backed().crc;
 }
 
 u32
 Memory::extFingerprint() const
 {
-    return Hashable::crc32(ext, config.extSize);
+    return extTraits.backed().crc;
 }
 
 void
@@ -685,6 +706,7 @@ Memory::loadRom(RomFile &file)
 
     // Load Rom
     file.copy(rom);
+    romTraits.invalidate();
 
     // Add a Wom if a Boot Rom is installed instead of a Kickstart Rom
     hasBootRom() ? (void)allocWom(KB(256)) : deleteWom();
@@ -692,20 +714,40 @@ Memory::loadRom(RomFile &file)
     // Remove extended Rom (if any)
     deleteExt();
 
+    // Inform the GUI
+    msgQueue.put(Msg::ROM_LOADED, 0);
 }
 
 void
 Memory::loadRom(const fs::path &path)
 {
-    RomFile file(path);
-    loadRom(file);
+    try {
+
+        RomFile file(path);
+        loadRom(file);
+
+    } catch (...) {
+
+        // Inform the GUI (the exception is also passed on to the caller)
+        msgQueue.put(Message { .type = Msg::ROM_LOADED, .value = 0 }, "", std::current_exception());
+        throw;
+    }
 }
 
 void
 Memory::loadRom(const u8 *buf, isize len)
 {
-    RomFile file(buf, len);
-    loadRom(file);
+    try {
+
+        RomFile file(buf, len);
+        loadRom(file);
+
+    } catch (...) {
+
+        // Inform the GUI (the exception is also passed on to the caller)
+        msgQueue.put(Message { .type = Msg::ROM_LOADED, .value = 0 }, "", std::current_exception());
+        throw;
+    }
 }
 
 void
@@ -716,20 +758,42 @@ Memory::loadExt(RomFile &file)
 
     // Load Rom
     file.copy(ext);
+    extTraits.invalidate();
+
+    // Inform the GUI
+    msgQueue.put(Msg::ROM_LOADED, 1);
 }
 
 void
 Memory::loadExt(const fs::path &path)
 {
-    RomFile file(path);
-    loadExt(file);
+    try {
+
+        RomFile file(path);
+        loadExt(file);
+
+    } catch (...) {
+
+        // Inform the GUI (the exception is also passed on to the caller)
+        msgQueue.put(Message { .type = Msg::ROM_LOADED, .value = 1 }, "", std::current_exception());
+        throw;
+    }
 }
 
 void
 Memory::loadExt(const u8 *buf, isize len)
 {
-    RomFile file(buf, len);
-    loadExt(file);
+    try {
+
+        RomFile file(buf, len);
+        loadExt(file);
+
+    } catch (...) {
+
+        // Inform the GUI (the exception is also passed on to the caller)
+        msgQueue.put(Message { .type = Msg::ROM_LOADED, .value = 1 }, "", std::current_exception());
+        throw;
+    }
 }
 
 void
@@ -781,14 +845,15 @@ Memory::patchExpansionLib()
                     R16BE(rom + i + 20) == 0x202f &&
                     R16BE(rom + i + 22) == 0x0002) {
                     
-                    xfiles("Patching Kickstart 1.2 at %lx\n", i);
+                    xfiles("Patching Kickstart 1.2 at %tx\n", i);
 
                     W32BE(rom + i, 0x426f0004);
                     W16BE(rom + i + 22, 0x0000);
+                    romTraits.invalidate();
                     return;
                 }
             }
-            logwarn("patchExpansionLib: Can't find patch location\n");
+            logmsg(LOG_WARN, "patchExpansionLib: Can't find patch location\n");
             break;
         }
 
@@ -878,14 +943,12 @@ Memory::updateCpuMemSrcTable()
     // Real-time clock (newer Amigas)
     cpuMemSrc[0xDC] = old ? MemSrc::CUSTOM : MemSrc::RTC;
     
-    
     // Reserved
     cpuMemSrc[0xDD] = MemSrc::NONE;
 
     // Custom chip set
-    for (isize i = 0xDE; i <= 0xDF; i++) {
-        cpuMemSrc[i] = MemSrc::CUSTOM;
-    }
+    cpuMemSrc[0xDE] = config.bankMap == BankMap::A1200 ? MemSrc::NONE : MemSrc::CUSTOM;
+    cpuMemSrc[0xDF] = MemSrc::CUSTOM;
     
     // Kickstart mirror, unmapped, or Extended Rom
     if (config.bankMap != BankMap::A1000) {
@@ -1107,6 +1170,22 @@ Memory::peek16 <Accessor::CPU, MemSrc::CHIP> (u32 addr)
     return dataBus;
 }
 
+template<> u32
+Memory::peek32 <Accessor::CPU, MemSrc::CHIP> (u32 addr)
+{
+    ASSERT_CHIP_ADDR(addr);
+    agnus.executeUntilBusIsFree();
+
+    u32 result = READ_CHIP_32(addr);
+    dataBus = u16(result >> 16);
+
+    metrics.value.chipReads.raw++;
+    agnus.busAddr[agnus.pos.h] = addr;
+    agnus.busData[agnus.pos.h] = u16(result >> 16);
+
+    return result;
+}
+
 template<> u16
 Memory::spypeek16 <Accessor::CPU, MemSrc::CHIP> (u32 addr) const
 {
@@ -1161,14 +1240,19 @@ Memory::peek8 <Accessor::CPU, MemSrc::FAST> (u32 addr)
 template<> u16
 Memory::peek16 <Accessor::CPU, MemSrc::FAST> (u32 addr)
 {
-    if (!((addr - FAST_RAM_STRT) < (u32)config.fastSize)) {
-        printf("addr = %x (start: %x size: %x)\n", addr, FAST_RAM_STRT, (u32)config.fastSize);
-    }
-    
     ASSERT_FAST_ADDR(addr);
     
     metrics.value.fastReads.raw++;
     return READ_FAST_16(addr);
+}
+
+template<> u32
+Memory::peek32 <Accessor::CPU, MemSrc::FAST> (u32 addr)
+{
+    ASSERT_FAST_ADDR(addr);
+
+    metrics.value.fastReads.raw++;
+    return READ_FAST_32(addr);
 }
 
 template<> u16
@@ -1277,7 +1361,7 @@ Memory::peek8 <Accessor::CPU, MemSrc::AUTOCONF> (u32 addr)
     ASSERT_AUTO_ADDR(addr);
     
     // Experimental code to match UAE output (for debugging)
-    if constexpr (debug::MIMIC_UAE) {
+    if CONSTEXPR (MIMIC_UAE) {
 
         if (fastRamSize() == 0) {
             dataBus = (addr & 0b10) ? 0xE8 : 0x02;
@@ -1348,6 +1432,15 @@ Memory::peek16 <Accessor::CPU, MemSrc::ROM> (u32 addr)
     return READ_ROM_16(addr);
 }
 
+template<> u32
+Memory::peek32 <Accessor::CPU, MemSrc::ROM> (u32 addr)
+{
+    ASSERT_ROM_ADDR(addr);
+    
+    metrics.value.kickReads.raw++;
+    return READ_ROM_32(addr);
+}
+
 template<> u16
 Memory::spypeek16 <Accessor::CPU, MemSrc::ROM> (u32 addr) const
 {
@@ -1394,6 +1487,15 @@ Memory::peek16 <Accessor::CPU, MemSrc::EXT> (u32 addr)
     
     metrics.value.kickReads.raw++;
     return READ_EXT_16(addr);
+}
+
+template<> u32
+Memory::peek32 <Accessor::CPU, MemSrc::EXT> (u32 addr)
+{
+    ASSERT_EXT_ADDR(addr);
+    
+    metrics.value.kickReads.raw++;
+    return READ_EXT_32(addr);
 }
 
 template<> u16
@@ -1603,6 +1705,64 @@ Memory::spypeek8 <Accessor::AGNUS> (u32 addr) const
     return IS_EVEN(addr) ? HI_BYTE(word) : LO_BYTE(word);
 }
 
+u8
+Memory::dsack(u32 addr) const
+{
+    if (config.busWidth == 32) {
+        
+        switch (cpuMemSrc[(addr & 0xFFFFFF) >> 16]) {
+                
+            case MemSrc::CHIP:
+            case MemSrc::CHIP_MIRROR:
+            case MemSrc::FAST:
+            case MemSrc::ROM:
+            case MemSrc::ROM_MIRROR:
+            case MemSrc::EXT:
+                
+                return moira::DSACK_32;
+                
+            default:
+                return moira::DSACK_16;
+        }
+    }
+    
+    return moira::DSACK_16;
+}
+
+template<> u32
+Memory::peek32 <Accessor::CPU> (u32 addr)
+{
+    addr &= 0xFFFFFF;
+
+    /* A 32 bit port delivers the longword in a single bus cycle. Which sources
+     * qualify is decided by dsack(), the very function the CPU asks through
+     * Moira::dsack. Deriving the decision from it here rather than repeating
+     * its condition keeps the two in sync by construction: the CPU charges a
+     * single bus cycle for these accesses, so they must not be carried out as
+     * two word transfers behind its back.
+     */
+    if (dsack(addr) == moira::DSACK_32) {
+
+        switch (cpuMemSrc[addr >> 16]) {
+
+            case MemSrc::CHIP:
+            case MemSrc::CHIP_MIRROR:   return peek32 <Accessor::CPU, MemSrc::CHIP> (addr);
+            case MemSrc::FAST:          return peek32 <Accessor::CPU, MemSrc::FAST> (addr);
+            case MemSrc::ROM:
+            case MemSrc::ROM_MIRROR:    return peek32 <Accessor::CPU, MemSrc::ROM>  (addr);
+            case MemSrc::EXT:           return peek32 <Accessor::CPU, MemSrc::EXT>  (addr);
+
+            default:
+                break;
+        }
+    }
+
+    // Everything else is a 16 bit port and takes two bus cycles
+    u32 hi = peek16 <Accessor::CPU> (addr);
+    u32 lo = peek16 <Accessor::CPU> (addr + 2);
+    return HI_W_LO_W(hi, lo);
+}
+
 
 //
 // Poke (CPU)
@@ -1611,14 +1771,14 @@ Memory::spypeek8 <Accessor::AGNUS> (u32 addr) const
 template <> void
 Memory::poke8 <Accessor::CPU, MemSrc::NONE> (u32 addr, u8 value)
 {
-    logdebug(MEM_DEBUG, "poke8(%x [NONE], %x)\n", addr, value);
+    logmsg(LOG_MEM, "poke8(%x [NONE], %x)\n", addr, value);
     dataBus = value;
 }
 
 template <> void
 Memory::poke16 <Accessor::CPU, MemSrc::NONE> (u32 addr, u16 value)
 {
-    logdebug(MEM_DEBUG, "poke16 <CPU> (%x [NONE], %x)\n", addr, value);
+    logmsg(LOG_MEM, "poke16 <CPU> (%x [NONE], %x)\n", addr, value);
     dataBus = value;
 }
 
@@ -1627,9 +1787,9 @@ Memory::poke8 <Accessor::CPU, MemSrc::CHIP> (u32 addr, u8 value)
 {
     ASSERT_CHIP_ADDR(addr);
     
-    if constexpr (debug::BLT_MEM_GUARD) {
+    if CONSTEXPR (BLT_MEM_GUARD) {
         if (blitter.checkMemguard(addr & mem.chipMask)) {
-            logdebug(BLT_MEM_GUARD, "CPU(8) OVERWRITES BLITTER AT ADDR %x\n", addr);
+            logmsg(LOG_WARN, "CPU(8) OVERWRITES BLITTER AT ADDR %x\n", addr);
         }
     }
 
@@ -1649,9 +1809,9 @@ Memory::poke16 <Accessor::CPU, MemSrc::CHIP> (u32 addr, u16 value)
 {
     ASSERT_CHIP_ADDR(addr);
     
-    if constexpr (debug::BLT_MEM_GUARD) {
+    if CONSTEXPR (BLT_MEM_GUARD) {
         if (blitter.checkMemguard(addr & mem.chipMask)) {
-            logdebug(BLT_MEM_GUARD, "CPU(16) OVERWRITES BLITTER AT ADDR %x\n", addr);
+            logmsg(LOG_WARN, "CPU(16) OVERWRITES BLITTER AT ADDR %x\n", addr);
         }
     }
 
@@ -1664,6 +1824,29 @@ Memory::poke16 <Accessor::CPU, MemSrc::CHIP> (u32 addr, u16 value)
     agnus.busData[agnus.pos.h] = dataBus;
 
     WRITE_CHIP_16(addr, value);
+}
+
+template <> void
+Memory::poke32 <Accessor::CPU, MemSrc::CHIP> (u32 addr, u32 value)
+{
+    ASSERT_CHIP_ADDR(addr);
+
+    if CONSTEXPR (BLT_MEM_GUARD) {
+        if (blitter.checkMemguard(addr & mem.chipMask) ||
+            blitter.checkMemguard((addr + 2) & mem.chipMask)) {
+            logmsg(LOG_WARN, "CPU(32) OVERWRITES BLITTER AT ADDR %x\n", addr);
+        }
+    }
+
+    agnus.executeUntilBusIsFree();
+
+    dataBus = u16(value >> 16);
+
+    metrics.value.chipWrites.raw++;
+    agnus.busAddr[agnus.pos.h] = addr;
+    agnus.busData[agnus.pos.h] = u16(value >> 16);
+
+    WRITE_CHIP_32(addr, value);
 }
 
 template <> void
@@ -1714,6 +1897,15 @@ Memory::poke16 <Accessor::CPU, MemSrc::FAST> (u32 addr, u16 value)
     
     metrics.value.fastWrites.raw++;
     WRITE_FAST_16(addr, value);
+}
+
+template <> void
+Memory::poke32 <Accessor::CPU, MemSrc::FAST> (u32 addr, u32 value)
+{
+    ASSERT_FAST_ADDR(addr);
+
+    metrics.value.fastWrites.raw++;
+    WRITE_FAST_32(addr, value);
 }
 
 template <> void
@@ -1838,7 +2030,7 @@ Memory::poke8 <Accessor::CPU, MemSrc::ROM> (u32 addr, u8 value)
 
     // On Amigas with a WOM, writing into ROM space locks the WOM
     if (hasWom() && !womIsLocked) {
-        loginfo(MEM_DEBUG, "Locking WOM\n");
+        logmsg(LOG_MEM, "Locking WOM\n");
         womIsLocked = true;
         updateMemSrcTables();
     }
@@ -1846,6 +2038,12 @@ Memory::poke8 <Accessor::CPU, MemSrc::ROM> (u32 addr, u8 value)
 
 template <> void
 Memory::poke16 <Accessor::CPU, MemSrc::ROM> (u32 addr, u16 value)
+{
+    poke8 <Accessor::CPU, MemSrc::ROM> (addr, (u8)value);
+}
+
+template <> void
+Memory::poke32 <Accessor::CPU, MemSrc::ROM> (u32 addr, u32 value)
 {
     poke8 <Accessor::CPU, MemSrc::ROM> (addr, (u8)value);
 }
@@ -1877,6 +2075,13 @@ Memory::poke8 <Accessor::CPU, MemSrc::EXT> (u32 addr, u8 value)
 
 template <> void
 Memory::poke16 <Accessor::CPU, MemSrc::EXT> (u32 addr, u16 value)
+{
+    ASSERT_EXT_ADDR(addr);
+    metrics.value.kickWrites.raw++;
+}
+
+template <> void
+Memory::poke32 <Accessor::CPU, MemSrc::EXT> (u32 addr, u32 value)
 {
     ASSERT_EXT_ADDR(addr);
     metrics.value.kickWrites.raw++;
@@ -1940,6 +2145,34 @@ Memory::poke16 <Accessor::CPU> (u32 addr, u16 value)
     }
 }
 
+template<> void
+Memory::poke32 <Accessor::CPU> (u32 addr, u32 value)
+{
+    addr &= 0xFFFFFF;
+
+    // See peek32: a 32 bit port accepts the longword in a single bus cycle
+    if (dsack(addr) == moira::DSACK_32) {
+
+        switch (cpuMemSrc[addr >> 16]) {
+
+            case MemSrc::CHIP:
+            case MemSrc::CHIP_MIRROR:   poke32 <Accessor::CPU, MemSrc::CHIP> (addr, value); return;
+            case MemSrc::FAST:          poke32 <Accessor::CPU, MemSrc::FAST> (addr, value); return;
+            case MemSrc::ROM:
+            case MemSrc::ROM_MIRROR:    poke32 <Accessor::CPU, MemSrc::ROM>  (addr, value); return;
+            case MemSrc::EXT:           poke32 <Accessor::CPU, MemSrc::EXT>  (addr, value); return;
+
+            default:
+                break;
+        }
+    }
+
+    // Everything else is a 16 bit port and takes two bus cycles
+    poke16 <Accessor::CPU> (addr, u16(value >> 16));
+    poke16 <Accessor::CPU> (addr + 2, u16(value & 0xFFFF));
+}
+
+
 //
 // Poke (Agnus)
 //
@@ -1947,7 +2180,7 @@ Memory::poke16 <Accessor::CPU> (u32 addr, u16 value)
 template <> void
 Memory::poke16 <Accessor::AGNUS, MemSrc::NONE> (u32 addr, u16 value)
 {
-    logdebug(MEM_DEBUG, "poke16 <AGNUS> (%x [NONE], %x)\n", addr, value);
+    logmsg(LOG_MEM, "poke16 <AGNUS> (%x [NONE], %x)\n", addr, value);
     dataBus = value;
 }
 
@@ -1984,6 +2217,69 @@ Memory::poke16 <Accessor::AGNUS> (u32 addr, u16 value)
             fatalError;
     }
 }
+
+
+//
+// Poke (32 bit)
+//
+
+template <Accessor acc, MemSrc src> void
+Memory::poke32(u32 addr, u32 value)
+{
+    poke16 <acc, src> (addr, HI_WORD(value));
+    poke16 <acc, src> (addr + 2, LO_WORD(value));
+}
+
+template <Accessor acc> void
+Memory::poke32(u32 addr, u32 value)
+{
+    poke16 <acc> (addr, HI_WORD(value));
+    poke16 <acc> (addr + 2, LO_WORD(value));
+}
+
+/*
+template <Accessor acc> u32
+Memory::peek32(u32 addr)
+{
+    u32 aligned = addr & ~0b1;
+    
+    u16 b1 = peek16<acc>(aligned);
+    u16 b2 = peek16<acc>(aligned + 2);
+    
+    return b1 << 16 | b2;
+}
+
+template <Accessor acc> u64
+Memory::peek64(u32 addr)
+{
+    u64 b1 = peek16<acc>(addr);
+    u64 b2 = peek16<acc>(addr + 2);
+    u64 b3 = peek16<acc>(addr + 4);
+    u64 b4 = peek16<acc>(addr + 6);
+    
+    return b1 << 48 | b2 << 32 | b3 << 16 | b4;
+}
+
+template <Accessor acc> u32
+Memory::peek32rev(u32 addr)
+{
+    u32 b1 = peek16<acc>(addr);
+    u32 b2 = peek16<acc>(addr + 2);
+    
+    return b2 << 16 | b1;
+}
+
+template <Accessor acc> u64
+Memory::peek64rev(u32 addr)
+{
+    u64 b1 = peek16<acc>(addr);
+    u64 b2 = peek16<acc>(addr + 2);
+    u64 b3 = peek16<acc>(addr + 4);
+    u64 b4 = peek16<acc>(addr + 6);
+    
+    return b4 << 48 | b3 << 32 | b2 << 16 | b1;
+}
+*/
 
 u8
 Memory::peekCIA8(u32 addr)
@@ -2193,12 +2489,77 @@ Memory::peekCustom16(u32 addr)
             result = paula.peekINTREQR(); break;
         case 0x07C >> 1: // DENISEID
             result = denise.peekDENISEID(); break;
+        case 0x180 >> 1: // COLOR00
+            result = denise.peekCOLORxx(0); break;
+        case 0x182 >> 1: // COLOR01
+            result = denise.peekCOLORxx(1); break;
+        case 0x184 >> 1: // COLOR02
+            result = denise.peekCOLORxx(2); break;
+        case 0x186 >> 1: // COLOR03
+            result = denise.peekCOLORxx(3); break;
+        case 0x188 >> 1: // COLOR04
+            result = denise.peekCOLORxx(4); break;
+        case 0x18A >> 1: // COLOR05
+            result = denise.peekCOLORxx(5); break;
+        case 0x18C >> 1: // COLOR06
+            result = denise.peekCOLORxx(6); break;
+        case 0x18E >> 1: // COLOR07
+            result = denise.peekCOLORxx(7); break;
+        case 0x190 >> 1: // COLOR08
+            result = denise.peekCOLORxx(8); break;
+        case 0x192 >> 1: // COLOR09
+            result = denise.peekCOLORxx(9); break;
+        case 0x194 >> 1: // COLOR10
+            result = denise.peekCOLORxx(10); break;
+        case 0x196 >> 1: // COLOR11
+            result = denise.peekCOLORxx(11); break;
+        case 0x198 >> 1: // COLOR12
+            result = denise.peekCOLORxx(12); break;
+        case 0x19A >> 1: // COLOR13
+            result = denise.peekCOLORxx(13); break;
+        case 0x19C >> 1: // COLOR14
+            result = denise.peekCOLORxx(14); break;
+        case 0x19E >> 1: // COLOR15
+            result = denise.peekCOLORxx(15); break;
+        case 0x1A0 >> 1: // COLOR16
+            result = denise.peekCOLORxx(16); break;
+        case 0x1A2 >> 1: // COLOR17
+            result = denise.peekCOLORxx(17); break;
+        case 0x1A4 >> 1: // COLOR18
+            result = denise.peekCOLORxx(18); break;
+        case 0x1A6 >> 1: // COLOR19
+            result = denise.peekCOLORxx(19); break;
+        case 0x1A8 >> 1: // COLOR20
+            result = denise.peekCOLORxx(20); break;
+        case 0x1AA >> 1: // COLOR21
+            result = denise.peekCOLORxx(21); break;
+        case 0x1AC >> 1: // COLOR22
+            result = denise.peekCOLORxx(22); break;
+        case 0x1AE >> 1: // COLOR23
+            result = denise.peekCOLORxx(23); break;
+        case 0x1B0 >> 1: // COLOR24
+            result = denise.peekCOLORxx(24); break;
+        case 0x1B2 >> 1: // COLOR25
+            result = denise.peekCOLORxx(25); break;
+        case 0x1B4 >> 1: // COLOR26
+            result = denise.peekCOLORxx(26); break;
+        case 0x1B6 >> 1: // COLOR27
+            result = denise.peekCOLORxx(27); break;
+        case 0x1B8 >> 1: // COLOR28
+            result = denise.peekCOLORxx(28); break;
+        case 0x1BA >> 1: // COLOR29
+            result = denise.peekCOLORxx(29); break;
+        case 0x1BC >> 1: // COLOR30
+            result = denise.peekCOLORxx(30); break;
+        case 0x1BE >> 1: // COLOR31
+            result = denise.peekCOLORxx(31); break;
+            
         default:
             result = peekCustomFaulty16(addr);
 
     }
 
-    logdebug(OCSREG_DEBUG, "peekCustom16(%X [%s]) = %X\n", addr, MemoryDebugger::regName(addr), result);
+    logmsg(LOG_OCSREG, "peekCustom16(%X [%s]) = %X\n", addr, MemoryDebugger::regName(addr), result);
 
     dataBus = result;
     return result;
@@ -2265,7 +2626,71 @@ Memory::spypeekCustom16(u32 addr) const
             return paula.peekINTREQR();
         case 0x07C >> 1: // DENISEID
             return denise.spypeekDENISEID();
-
+        case 0x180 >> 1: // COLOR00
+            return denise.spypeekCOLORxx(0);
+        case 0x182 >> 1: // COLOR01
+            return denise.spypeekCOLORxx(1);
+        case 0x184 >> 1: // COLOR02
+            return denise.spypeekCOLORxx(2);
+        case 0x186 >> 1: // COLOR03
+            return denise.spypeekCOLORxx(3);
+        case 0x188 >> 1: // COLOR04
+            return denise.spypeekCOLORxx(4);
+        case 0x18A >> 1: // COLOR05
+            return denise.spypeekCOLORxx(5);
+        case 0x18C >> 1: // COLOR06
+            return denise.spypeekCOLORxx(6);
+        case 0x18E >> 1: // COLOR07
+            return denise.spypeekCOLORxx(7);
+        case 0x190 >> 1: // COLOR08
+            return denise.spypeekCOLORxx(8);
+        case 0x192 >> 1: // COLOR09
+            return denise.spypeekCOLORxx(9);
+        case 0x194 >> 1: // COLOR10
+            return denise.spypeekCOLORxx(10);
+        case 0x196 >> 1: // COLOR11
+            return denise.spypeekCOLORxx(11);
+        case 0x198 >> 1: // COLOR12
+            return denise.spypeekCOLORxx(12);
+        case 0x19A >> 1: // COLOR13
+            return denise.spypeekCOLORxx(13);
+        case 0x19C >> 1: // COLOR14
+            return denise.spypeekCOLORxx(14);
+        case 0x19E >> 1: // COLOR15
+            return denise.spypeekCOLORxx(15);
+        case 0x1A0 >> 1: // COLOR16
+            return denise.spypeekCOLORxx(16);
+        case 0x1A2 >> 1: // COLOR17
+            return denise.spypeekCOLORxx(17);
+        case 0x1A4 >> 1: // COLOR18
+            return denise.spypeekCOLORxx(18);
+        case 0x1A6 >> 1: // COLOR19
+            return denise.spypeekCOLORxx(19);
+        case 0x1A8 >> 1: // COLOR20
+            return denise.spypeekCOLORxx(20);
+        case 0x1AA >> 1: // COLOR21
+            return denise.spypeekCOLORxx(21);
+        case 0x1AC >> 1: // COLOR22
+            return denise.spypeekCOLORxx(22);
+        case 0x1AE >> 1: // COLOR23
+            return denise.spypeekCOLORxx(23);
+        case 0x1B0 >> 1: // COLOR24
+            return denise.spypeekCOLORxx(24);
+        case 0x1B2 >> 1: // COLOR25
+            return denise.spypeekCOLORxx(25);
+        case 0x1B4 >> 1: // COLOR26
+            return denise.spypeekCOLORxx(26);
+        case 0x1B6 >> 1: // COLOR27
+            return denise.spypeekCOLORxx(27);
+        case 0x1B8 >> 1: // COLOR28
+            return denise.spypeekCOLORxx(28);
+        case 0x1BA >> 1: // COLOR29
+            return denise.spypeekCOLORxx(29);
+        case 0x1BC >> 1: // COLOR30
+            return denise.spypeekCOLORxx(30);
+        case 0x1BE >> 1: // COLOR31
+            return denise.spypeekCOLORxx(31);
+            
         default:
             return 0;
     }
@@ -2275,9 +2700,9 @@ template <Accessor s> void
 Memory::pokeCustom16(u32 addr, u16 value)
 {
     if ((addr & 0xFFF) == 0x30) {
-        logdebug(OCSREG_DEBUG, "pokeCustom16(SERDAT, '%c')\n", (char)value);
+        logmsg(LOG_OCSREG, "pokeCustom16(SERDAT, '%c')\n", (char)value);
     } else {
-        logdebug(OCSREG_DEBUG, "pokeCustom16(%X [%s], %X)\n", addr, MemoryDebugger::regName(addr), value);
+        logmsg(LOG_OCSREG, "pokeCustom16(%X [%s], %X)\n", addr, MemoryDebugger::regName(addr), value);
     }
 
     dataBus = value;
@@ -2488,11 +2913,14 @@ Memory::pokeCustom16(u32 addr, u16 value)
             agnus.pokeBPLxPTH<6,s>(value); return;
         case 0x0F6 >> 1: // BPL6PTL
             agnus.pokeBPLxPTL<6,s>(value); return;
-        case 0x0F8 >> 1: // Unused
-        case 0x0FA >> 1: // Unused
-        case 0x0FC >> 1: // Unused
-        case 0x0FE >> 1: // Unused
-            break;
+        case 0x0F8 >> 1: // BPL7PTH (AGA)
+            agnus.pokeBPLxPTH<7,s>(value); return;
+        case 0x0FA >> 1: // BPL7PTL (AGA)
+            agnus.pokeBPLxPTL<7,s>(value); return;
+        case 0x0FC >> 1: // BPL8PTH (AGA)
+            agnus.pokeBPLxPTH<8,s>(value); return;
+        case 0x0FE >> 1: // BPL8PTL (AGA)
+            agnus.pokeBPLxPTL<8,s>(value); return;
         case 0x100 >> 1: // BPLCON0
             agnus.pokeBPLCON0<s>(value);
             denise.pokeBPLCON0<s>(value);
@@ -2510,9 +2938,10 @@ Memory::pokeCustom16(u32 addr, u16 value)
             agnus.pokeBPL1MOD(value); return;
         case 0x10A >> 1: // BPL2MOD
             agnus.pokeBPL2MOD(value); return;
-        case 0x10C >> 1: // Unused
-        case 0x10E >> 1: // Unused
-            break;
+        case 0x10C >> 1: // BPLCON4 (AGA)
+            denise.pokeBPLCON4<s>(value); return;
+        case 0x10E >> 1: // CLXCON2 (AGA)
+            denise.pokeCLXCON2(value); return;
         case 0x110 >> 1: // BPL1DAT
             denise.pokeBPLxDAT<0,s>(value); return;
         case 0x112 >> 1: // BPL2DAT
@@ -2525,9 +2954,10 @@ Memory::pokeCustom16(u32 addr, u16 value)
             denise.pokeBPLxDAT<4,s>(value); return;
         case 0x11A >> 1: // BPL6DAT
             denise.pokeBPLxDAT<5,s>(value); return;
-        case 0x11C >> 1: // Unused
-        case 0x11E >> 1: // Unused
-            break;
+        case 0x11C >> 1: // BPL7DAT (AGA)
+            denise.pokeBPLxDAT<6,s>(value); return;
+        case 0x11E >> 1: // BPL8DAT (AGA)
+            denise.pokeBPLxDAT<7,s>(value); return;
         case 0x120 >> 1: // SPR0PTH
             agnus.pokeSPRxPTH<0,s>(value); return;
         case 0x122 >> 1: // SPR0PTL
@@ -2688,19 +3118,45 @@ Memory::pokeCustom16(u32 addr, u16 value)
             denise.pokeCOLORxx<30,s>(value); return;
         case 0x1BE >> 1: // COLOR31
             denise.pokeCOLORxx<31,s>(value); return;
+        case 0x1C0 >> 1: // HTOTAL (ECS)
+            agnus.pokeHTOTAL(value); return;
+        case 0x1C2 >> 1: // HSSTOP (ECS)
+            agnus.pokeHSSTOP(value); return;
+        case 0x1C4 >> 1: // HBSTRT (ECS)
+            agnus.pokeHBSTRT(value); return;
+        case 0x1C6 >> 1: // HBSTOP (ECS)
+            agnus.pokeHBSTOP(value); return;
+        case 0x1C8 >> 1: // VTOTAL (ECS)
+            agnus.pokeVTOTAL(value); return;
+        case 0x1CA >> 1: // VSSTOP (ECS)
+            agnus.pokeVSSTOP(value); return;
+        case 0x1CC >> 1: // VBSTRT (ECS)
+            agnus.pokeVBSTRT(value); return;
+        case 0x1CE >> 1: // VBSTOP (ECS)
+            agnus.pokeVBSTOP(value); return;
+        case 0x1D8 >> 1: // HHPOSW (AGA)
+            agnus.pokeHHPOSW(value); return;
         case 0x1DC >> 1: // BEAMCON0
             agnus.pokeBEAMCON0(value); return;
+        case 0x1DE >> 1: // HSSTRT (ECS)
+            agnus.pokeHSSTRT(value); return;
+        case 0x1E0 >> 1: // VSSTRT (ECS)
+            agnus.pokeVSSTRT(value); return;
+        case 0x1E2 >> 1: // HCENTER (ECS)
+            agnus.pokeHCENTER(value); return;
         case 0x1E4 >> 1: // DIWHIGH (ECS)
             agnus.pokeDIWHIGH<s>(value); return;
+        case 0x1FC >> 1: // FMODE (AGA)
+            agnus.pokeFMODE<s>(value); return;
         case 0x1FE >> 1: // NO-OP
             copper.pokeNOOP(value); return;
     }
     
     if (addr <= 0x1E) {
-        logdebug(INVREG_DEBUG,
+        logmsg(LOG_INVREG,
               "pokeCustom16(%X [%s]): READ-ONLY\n", addr, MemoryDebugger::regName(addr));
     } else {
-        logdebug(INVREG_DEBUG,
+        logmsg(LOG_INVREG,
               "pokeCustom16(%X [%s]): NON-OCS\n", addr, MemoryDebugger::regName(addr));
     }
 }
@@ -2787,7 +3243,7 @@ Memory::patch(u32 addr, u32 value)
 }
 
 void
-Memory::patch(u32 addr, u8 *buf, isize len)
+Memory::patch(u32 addr, const u8 *buf, isize len)
 {
     assert(buf);
     

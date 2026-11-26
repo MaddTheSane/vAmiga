@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "FloppyDisk.h"
 #include "ImageTypes.h"
 #include "ADFFile.h"
@@ -37,7 +37,7 @@ FloppyDisk::init(Diameter dia, Density den, bool wp)
     if (dia == Diameter::INCH_35  && den == Density::HD) numTrackBytes = 24636;
     if (dia == Diameter::INCH_525 && den == Density::DD) numTrackBytes = 12668;
 
-    if (numTrackBytes == 0 || force::DISK_INVALID_LAYOUT) {
+    if (numTrackBytes == 0 || DISK_INVALID_LAYOUT) {
         throw DeviceError(DeviceError::DSK_INVALID_LAYOUT);
     }
 
@@ -73,7 +73,7 @@ FloppyDisk::init(SerReader &reader, Diameter dia, Density den, bool wp)
 
 FloppyDisk::~FloppyDisk()
 {
-    loginfo(OBJ_DEBUG, "Deleting disk\n");
+    logmsg(LOG_OBJ, "Deleting disk\n");
 }
 
 void
@@ -119,7 +119,7 @@ FloppyDisk::readBlock(u8 *dst, isize nr) const
     AmigaDecoder decoder;
 
     auto [t,s] = b2ts(nr);
-    loginfo(MFM_DEBUG, "readBlock: %ld (%ld,%ld)\n", nr, t, s);
+    logmsg(LOG_MFM, "readBlock: %td (%td,%td)\n", nr, t, s);
 
     auto bytes = decoder.decodeSector(track[t], t, s);
     assert(bytes.size() == bsize());
@@ -145,7 +145,7 @@ FloppyDisk::writeBlock(const u8 *src, isize nr)
     AmigaDecoder decoder;
 
     auto [t,s]  = b2ts(nr);
-    loginfo(MFM_DEBUG, "writeBlock: %ld (%ld,%ld)\n", nr, t, s);
+    logmsg(LOG_MFM, "writeBlock: %td (%td,%td)\n", nr, t, s);
 
     // Compute the MFM bit stream
     auto mfm = encoder.encodeSector(ByteView(src, bsize()), t, s);
@@ -291,7 +291,7 @@ FloppyDisk::write8(CylNr c, HeadNr h, isize offset, u8 value)
 void
 FloppyDisk::clearDisk()
 {
-    setModified(force::DISK_MODIFIED);
+    setModified(DISK_MODIFIED);
 
     // Initialize with random data
     srand(0);
@@ -353,7 +353,7 @@ FloppyDisk::clearTrack(TrackNr t, u8 value1, u8 value2)
 void
 FloppyDisk::encodeDisk(const FloppyDiskImage &image)
 {
-    loginfo(DSK_DEBUG,
+    logmsg(LOG_DSK,
             "Encoding floppy disk image %s...\n", image.path.string().c_str());
 
     if (getDiameter() != image.getDiameter())
@@ -370,14 +370,14 @@ FloppyDisk::encodeDisk(const FloppyDiskImage &image)
         replaceTrack(t, image.encode(t));
 
     /*
-    if constexpr (debug::IMG_DEBUG) {
+    if CONSTEXPR (LOG_IMG != LOG_OFF) {
 
         string tmp = "/tmp/debug.img";
         fprintf(stderr, "Saving image to %s for debugging\n", tmp.c_str());
         Codec::makeIMG(*this)->writeToFile(tmp);
     }
      */
-    if constexpr (debug::IMG_DEBUG) {
+    if CONSTEXPR (LOG_IMG != LOG_OFF) {
 
         /*
         string tmp = "/tmp/debug.img";
@@ -389,7 +389,7 @@ FloppyDisk::encodeDisk(const FloppyDiskImage &image)
 
     // In debug mode, also run the decoder
     /*
-    if constexpr (debug::IMG_DEBUG) {
+    if CONSTEXPR (LOG_IMG != LOG_OFF) {
 
         string tmp = "/tmp/debug.adf";
         fprintf(stderr, "Saving image to %s for debugging\n", tmp.c_str());
@@ -403,7 +403,7 @@ FloppyDisk::decodeDisk(FloppyDiskImage &file) const
 {
     auto tracks = file.numTracks();
 
-    loginfo(IMG_DEBUG, "Decoding disk with %ld tracks\n", tracks);
+    logmsg(LOG_IMG, "Decoding disk with %td tracks\n", tracks);
 
     if (getDiameter() != file.getDiameter()) {
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -420,7 +420,7 @@ void
 FloppyDisk::encode(const ADFFile &adf)
 {
     isize tracks = adf.numTracks();
-    loginfo(IMG_DEBUG, "Encoding Amiga disk with %ld tracks\n", tracks);
+    logmsg(LOG_IMG, "Encoding Amiga disk with %td tracks\n", tracks);
 
     if (getDiameter() != adf.getDiameter())
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -435,11 +435,11 @@ FloppyDisk::encode(const ADFFile &adf)
     for (TrackNr t = 0; t < tracks; ++t) replaceTrack(t, adf.encode(t));
 
     // In debug mode, also run the decoder
-    if constexpr (debug::IMG_DEBUG) {
+    if CONSTEXPR (LOG_IMG != LOG_OFF) {
 
         string tmp = "/tmp/debug.adf";
         fprintf(stderr, "Saving image to %s for debugging\n", tmp.c_str());
-        Codec::makeADF(*this)->writeToFile(tmp);
+        Codec::makeADF(*this)->copy(tmp);
     }
 }
 
@@ -448,7 +448,7 @@ FloppyDisk::decode(ADFFile &adf) const
 {
     auto tracks = adf.numTracks();
 
-    loginfo(IMG_DEBUG, "Decoding Amiga disk with %ld tracks\n", tracks);
+    logmsg(LOG_IMG, "Decoding Amiga disk with %td tracks\n", tracks);
 
     if (getDiameter() != adf.getDiameter()) {
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -466,7 +466,7 @@ FloppyDisk::encode(const class IMGFile &img)
 {
     isize tracks = img.numTracks();
 
-    loginfo(IMG_DEBUG, "Encoding DOS disk with %ld tracks\n", tracks);
+    logmsg(LOG_IMG, "Encoding DOS disk with %td tracks\n", tracks);
 
     if (getDiameter() != img.getDiameter()) {
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -482,11 +482,11 @@ FloppyDisk::encode(const class IMGFile &img)
     for (TrackNr t = 0; t < tracks; ++t) replaceTrack(t, img.encode(t));
 
     // In debug mode, also run the decoder
-    if constexpr (debug::IMG_DEBUG) {
+    if CONSTEXPR (LOG_IMG != LOG_OFF) {
 
         string tmp = "/tmp/debug.img";
         fprintf(stderr, "Saving image to %s for debugging\n", tmp.c_str());
-        Codec::makeIMG(*this)->writeToFile(tmp);
+        Codec::makeIMG(*this)->copy(tmp);
     }
 }
 
@@ -495,7 +495,7 @@ FloppyDisk::decode(class IMGFile &img) const
 {
     auto tracks = img.numTracks();
 
-    loginfo(IMG_DEBUG, "Decoding DOS disk (%ld tracks)\n", tracks);
+    logmsg(LOG_IMG, "Decoding DOS disk (%td tracks)\n", tracks);
 
     if (getDiameter() != img.getDiameter()) {
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -512,7 +512,7 @@ void
 FloppyDisk::encode(const class STFile &img)
 {
     isize tracks = img.numTracks();
-    loginfo(IMG_DEBUG, "Encoding ST disk with %ld tracks\n", tracks);
+    logmsg(LOG_IMG, "Encoding ST disk with %td tracks\n", tracks);
 
     if (getDiameter() != img.getDiameter()) {
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -528,11 +528,11 @@ FloppyDisk::encode(const class STFile &img)
     for (TrackNr t = 0; t < tracks; ++t) replaceTrack(t, img.encode(t));
 
     // In debug mode, also run the decoder
-    if constexpr (debug::IMG_DEBUG) {
+    if CONSTEXPR (LOG_IMG != LOG_OFF) {
 
         string tmp = "/tmp/debug.img";
         fprintf(stderr, "Saving image to %s for debugging\n", tmp.c_str());
-        Codec::makeIMG(*this)->writeToFile(tmp);
+        Codec::makeIMG(*this)->copy(tmp);
     }
 }
 
@@ -541,7 +541,7 @@ FloppyDisk::decode(class STFile &st) const
 {
     auto tracks = st.numTracks();
 
-    loginfo(IMG_DEBUG, "Decoding Atari ST disk (%ld tracks)\n", tracks);
+    logmsg(LOG_IMG, "Decoding Atari ST disk (%td tracks)\n", tracks);
 
     if (getDiameter() != st.getDiameter()) {
         throw DeviceError(DeviceError::DSK_INVALID_DIAMETER);
@@ -572,7 +572,7 @@ FloppyDisk::replaceTrack(TrackNr t, BitView mfm)
 void
 FloppyDisk::shiftTracks(isize offset)
 {
-    loginfo(DSK_DEBUG, "Shifting tracks by %ld bytes against each other\n", offset);
+    logmsg(LOG_DSK, "Shifting tracks by %td bytes against each other\n", offset);
 
     u8 spare[2 * 32768];
 
@@ -593,13 +593,16 @@ FloppyDisk::writeToFile(const fs::path& path) const
 {
     auto ext = utl::uppercased(path.extension().string());
 
-    if (ext == ".ADF")  writeToFile(path, ImageFormat::ADF);
-    if (ext == ".EADF") writeToFile(path, ImageFormat::EADF);
-    if (ext == ".IMG")  writeToFile(path, ImageFormat::IMG);
-    if (ext == ".IMA")  writeToFile(path, ImageFormat::IMG);
-    if (ext == ".ST")   writeToFile(path, ImageFormat::ST);
+    ImageFormat format;
 
-    throw IOError(IOError::FILE_TYPE_UNSUPPORTED);
+    if      (ext == ".ADF")  format = ImageFormat::ADF;
+    else if (ext == ".EADF") format = ImageFormat::EADF;
+    else if (ext == ".IMG")  format = ImageFormat::IMG;
+    else if (ext == ".IMA")  format = ImageFormat::IMG;
+    else if (ext == ".ST")   format = ImageFormat::ST;
+    else throw IOError(IOError::FILE_TYPE_UNSUPPORTED);
+
+    writeToFile(path, format);
 }
 
 void
@@ -607,10 +610,10 @@ FloppyDisk::writeToFile(const fs::path& path, ImageFormat fmt) const
 {
     switch (fmt) {
 
-        case ImageFormat::ADF:  Codec::makeADF(*this)->writeToFile(path); break;
-        case ImageFormat::EADF: Codec::makeEADF(*this)->writeToFile(path); break;
-        case ImageFormat::IMG:  Codec::makeIMG(*this)->writeToFile(path); break;
-        case ImageFormat::ST:   Codec::makeST(*this)->writeToFile(path); break;
+        case ImageFormat::ADF:  Codec::makeADF(*this)->copy(path); break;
+        case ImageFormat::EADF: Codec::makeEADF(*this)->copy(path); break;
+        case ImageFormat::IMG:  Codec::makeIMG(*this)->copy(path); break;
+        case ImageFormat::ST:   Codec::makeST(*this)->copy(path); break;
 
         default:
             throw IOError(IOError::FILE_TYPE_UNSUPPORTED);

@@ -7,10 +7,13 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "VideoPort.h"
 #include "Agnus.h"
 #include "Denise.h"
+#include "Host.h"
+#include "utl/gfx/Images.h"
+#include <fstream>
 
 namespace vamiga {
 
@@ -133,7 +136,96 @@ VideoPort::getTexture(isize offset) const
     return blank;
 }
 
-void 
+const Texture &
+VideoPort::getXrayTexture(isize offset) const
+{
+    if (isPoweredOn()) {
+
+        return denise.pixelEngine.getStableXrayBuffer(offset);
+    }
+
+    return blank;
+}
+
+void
+VideoPort::saveTexture(const fs::path &path, isize offset) const
+{
+    savePNG(getTexture(offset), path, 0, 2 * HPIXELS, 0, VPIXELS);
+}
+
+void
+VideoPort::saveTexture(const fs::path &path, isize x1, isize x2, isize y1, isize y2,
+                       isize offset) const
+{
+    savePNG(getTexture(offset), path, x1, x2, y1, y2);
+}
+
+void
+VideoPort::saveXrayTexture(const fs::path &path, isize offset) const
+{
+    savePNG(getXrayTexture(offset), path, 0, 2 * HPIXELS, 0, VPIXELS);
+}
+
+void
+VideoPort::saveXrayTexture(const fs::path &path, isize x1, isize x2, isize y1, isize y2,
+                           isize offset) const
+{
+    savePNG(getXrayTexture(offset), path, x1, x2, y1, y2);
+}
+
+std::vector<u8>
+VideoPort::encodeTexture(isize offset) const
+{
+    return encodePNG(getTexture(offset), 0, 2 * HPIXELS, 0, VPIXELS);
+}
+
+std::vector<u8>
+VideoPort::encodeTexture(isize x1, isize x2, isize y1, isize y2, isize offset) const
+{
+    return encodePNG(getTexture(offset), x1, x2, y1, y2);
+}
+
+std::vector<u8>
+VideoPort::encodeXrayTexture(isize offset) const
+{
+    return encodePNG(getXrayTexture(offset), 0, 2 * HPIXELS, 0, VPIXELS);
+}
+
+std::vector<u8>
+VideoPort::encodeXrayTexture(isize x1, isize x2, isize y1, isize y2, isize offset) const
+{
+    return encodePNG(getXrayTexture(offset), x1, x2, y1, y2);
+}
+
+std::vector<u8>
+VideoPort::encodePNG(const Texture &texture, isize x1, isize x2, isize y1, isize y2) const
+{
+    constexpr isize stride = 2 * HPIXELS;
+    constexpr isize vscale = 4;
+
+    if (x1 < 0 || x2 > stride || x1 >= x2 || y1 < 0 || y2 > VPIXELS || y1 >= y2)
+        throw utl::Error(0, "Invalid texture cutout");
+
+    // Two GPU texels per Texel, i.e., one texel per super-hires pixel
+    auto *texels = reinterpret_cast<const u32 *>(texture.pixels.ptr);
+    auto format = static_cast<utl::TexelFormat>(host.getConfig().texFormat);
+
+    return utl::encodePNG(texels + y1 * stride + x1, x2 - x1, y2 - y1, stride, vscale, format);
+}
+
+void
+VideoPort::savePNG(const Texture &texture, const fs::path &path,
+                   isize x1, isize x2, isize y1, isize y2) const
+{
+    auto png = encodePNG(texture, x1, x2, y1, y2);
+
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(png.data()), std::streamsize(png.size()));
+    if (!file)
+        throw utl::Error(0, "Can't write " + path.string());
+}
+
+void
 VideoPort::buffersWillSwap()
 {
     // Check if the texture has been grabbed
@@ -143,7 +235,7 @@ VideoPort::buffersWillSwap()
     if (grabbed < current) {
 
         droppedFrames++;
-        loginfo(VID_DEBUG, "Frame %lld dropped (total: %ld latest: %lld)\n", 
+        logmsg(LOG_VID, "Frame %lld dropped (total: %td latest: %lld)\n", 
             current, droppedFrames, grabbed);
     }
 }

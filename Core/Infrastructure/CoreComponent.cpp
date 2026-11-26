@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "CoreComponent.h"
 #include "Emulator.h"
 #include "Defaults.h"
@@ -81,10 +81,10 @@ CoreComponent::isHalted() const
 }
 
 void
-CoreComponent::isReady() const
+CoreComponent::checkReady() const
 {
-    for (auto c : subComponents) { c->isReady(); }
-    _isReady();
+    for (auto c : subComponents) { c->checkReady(); }
+    _checkReady();
 }
 
 u64
@@ -264,16 +264,16 @@ CoreComponent::load(const u8 *buf)
         auto count = u64(reader.ptr - (buf + result));
 
         // Check integrity
-        if (size != count || hash != c->checksum(false) || force::SNAP_CORRUPTED) {
+        if (size != count || hash != c->checksum(false) || SNAP_CORRUPTED) {
 
-            logcritical("Loaded %llu bytes (expected %llu)\n", count, size);
-            logcritical("Hash: %llx (expected %llx)\n", hash, c->checksum(false));
-            if constexpr (debug::SNP_DEBUG) { fatalError; }
+            logmsg(LOG_ERROR, "Loaded %llu bytes (expected %llu)\n", count, size);
+            logmsg(LOG_ERROR, "Hash: %llx (expected %llx)\n", hash, c->checksum(false));
+            if CONSTEXPR (SNP_DEBUG) { fatalError; }
 
             throw MediaError(MediaError::SNAP_CORRUPTED);
         }
 
-        loginfo(NULLDEV, "Loaded %llu bytes (expected %llu)\n", count, size);
+        logmsg(LOG_OFF, "Loaded %llu bytes (expected %llu)\n", count, size);
         result += isize(count);
     });
 
@@ -302,15 +302,15 @@ CoreComponent::save(u8 *buffer)
         isize count = (isize)(writer.ptr - (buffer + result));
 
         // Check integrity
-        if (count != c->size(false) || force::SNAP_CORRUPTED) {
+        if (count != c->size(false) || SNAP_CORRUPTED) {
 
-            logcritical("Saved %ld bytes (expected %ld)\n", count, c->size(false));
-            if constexpr (debug::SNP_DEBUG) { fatalError; }
+            logmsg(LOG_ERROR, "Saved %td bytes (expected %td)\n", count, c->size(false));
+            if CONSTEXPR (SNP_DEBUG) { fatalError; }
 
             throw MediaError(MediaError::SNAP_CORRUPTED);
         }
 
-        loginfo(NULLDEV, "Saved %ld bytes (expected %ld)\n", count, c->size(false));
+        logmsg(LOG_OFF, "Saved %td bytes (expected %td)\n", count, c->size(false));
         result += count;
     });
 
@@ -361,7 +361,7 @@ CoreComponent::diff(CoreComponent &other)
 
     // Compare this component
     if (auto check1 = checksum(false), check2 = other.checksum(false); check1 != check2) {
-        logerror("Checksum mismatch: %llx != %llx\n", check1, check2);
+        logmsg(LOG_ERROR, "Checksum mismatch: %llx != %llx\n", check1, check2);
     }
 }
 

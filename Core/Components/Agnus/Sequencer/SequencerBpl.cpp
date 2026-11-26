@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Sequencer.h"
 #include "Agnus.h"
 #include <climits>
@@ -38,26 +38,27 @@ Sequencer::initSigRecorder()
 void
 Sequencer::computeBplEventTable(const SigRecorder &sr)
 {
-    agnus.isECS() ? computeBplEventTable <true> (sr) : computeBplEventTable <false> (sr);
+    // AGA takes the ECS path
+    agnus.isOCS() ? computeBplEventTable<false>(sr) : computeBplEventTable<true>(sr);
 }
 
 template <bool ecs> void
 Sequencer::computeBplEventTable(const SigRecorder &sr)
 {
-    logdebug(SEQ_DEBUG, "computeBplEvents\n");
+    logmsg(LOG_SEQ, "computeBplEvents\n");
 
     auto state = ddfInitial;
 
     // Update the DMA and BMCTL bits
     state.bmapen = agnus.bpldma(agnus.dmaconInitial);
     state.bplcon0 = agnus.bplcon0Initial;
-    computeFetchUnit(state.bplcon0);
+    computeFetchUnit(state.bplcon0, agnus.fmode);
     
     // Evaluate the current state of the vertical DIW flipflop
     if (!state.bpv) { state.bprun = false; state.cnt = 0; }
     
     // Fill the event table
-    if (sr.modified || (state.bpv && state.bmapen) || debug::SEQ_ON_STEROIDS) {
+    if (sr.modified || (state.bpv && state.bmapen) || SEQ_ON_STEROIDS) {
         computeBplEventsSlow <ecs> (sr, state);
     } else {
         computeBplEventsFast <ecs> (sr, state);
@@ -75,7 +76,7 @@ Sequencer::computeBplEventTable(const SigRecorder &sr)
     // Check if we need to recompute all events in the next scanline
     if (state != ddfInitial) {
 
-        logdebug(SEQ_DEBUG, "Recompute table in next line\n");
+        logmsg(LOG_SEQ, "Recompute table in next line\n");
         hsyncActions |= UPDATE_BPL_TABLE;
     }
 }
@@ -87,7 +88,7 @@ Sequencer::computeBplEventsFast(const SigRecorder &sr, DDFState &state)
     assert(!sr.modified);
     assert(!state.bpv || !state.bmapen);
 
-    logdebug(SEQ_DEBUG, "Fast path (no bitplane DMA in this line)\n");
+    logmsg(LOG_SEQ, "Fast path (no bitplane DMA in this line)\n");
 
     // Erase all events
     for (isize i = 0; i < HPOS_CNT; i++) bplEvent[i] = EVENT_NONE;
@@ -154,7 +155,7 @@ Sequencer::computeBplEventsFast(const SigRecorder &sr, DDFState &state)
 template <bool ecs> void
 Sequencer::computeBplEventsSlow(const SigRecorder &sr, DDFState &state)
 {
-    logdebug(SEQ_DEBUG, "Slow path\n");
+    logmsg(LOG_SEQ, "Slow path\n");
 
     bprunUp = LONG_MAX;
 
@@ -204,15 +205,11 @@ Sequencer::computeBplEvents(isize strt, isize stop, DDFState &state)
 
         auto counter = state.cnt << 1 | (j & 1);
 
-        /*
-         if (agnus.pos.v == 115) logdebug(true, "%d: %d %d %d %d %d %d %d %d %d %d\n", j, state.bpv, state.bmapen, state.shw, state.rhw, state.bphstart, state.bphstop, state.bprun, state.lastFu, state.bmctl, counter);
-         */
-
         if (counter == 0) {
 
             if (state.lastFu) {
 
-                // logdebug(1, "%d: STOP\n", j);
+                // logmsg(1, "%d: STOP\n", j);
                 state.bprun = false;
                 state.lastFu = false;
                 state.bphstop = false;
@@ -221,7 +218,7 @@ Sequencer::computeBplEvents(isize strt, isize stop, DDFState &state)
 
             if (state.stopreq) {
 
-                // logdebug(1, "%d: LASTFU\n", j);
+                // logmsg(1, "%d: LASTFU\n", j);
                 state.stopreq = false;
                 state.lastFu = true;
             }
@@ -230,7 +227,7 @@ Sequencer::computeBplEvents(isize strt, isize stop, DDFState &state)
         if (state.bprun) {
 
             id = fetch[state.lastFu ? 1 : 0][counter];
-            if (IS_ODD(j)) state.cnt = (state.cnt + 1) & 3;
+            if (IS_ODD(j)) state.cnt = (state.cnt + 1) & cntMask();
 
         } else {
 
@@ -239,8 +236,9 @@ Sequencer::computeBplEvents(isize strt, isize stop, DDFState &state)
         }
 
         // Superimpose drawing flags
-        isize jj = j >= 1 ? j : PAL::HPOS_CNT + j;
-
+        // isize jj = j >= 1 ? j : PAL::HPOS_CNT + j;
+        isize jj = j;
+        
         if ((jj & mask) == (agnus.scrollOdd & mask))  id = (EventID)(id | 1);
         if ((jj & mask) == (agnus.scrollEven & mask)) id = (EventID)(id | 2);
 
@@ -261,7 +259,7 @@ Sequencer::processSignal <false> (u32 signal, DDFState &state)
     if (signal & SIG_CON) {
         
         state.bplcon0 = HI_WORD(signal);
-        computeFetchUnit(state.bplcon0);
+        computeFetchUnit(state.bplcon0, agnus.fmode);
     }
     switch (signal & (SIG_BMAPEN_CLR | SIG_BMAPEN_SET)) {
             
@@ -351,7 +349,7 @@ Sequencer::processSignal <true> (u32 signal, DDFState &state)
     if (signal & SIG_CON) {
         
         state.bplcon0 = HI_WORD(signal);
-        computeFetchUnit(state.bplcon0);
+        computeFetchUnit(state.bplcon0, agnus.fmode);
     }
     switch (signal & (SIG_VFLOP_SET | SIG_VFLOP_CLR)) {
             
@@ -442,6 +440,15 @@ Sequencer::processSignal <true> (u32 signal, DDFState &state)
         state.rhw = false;
         state.shw = false;
         state.bphstop = false;
+        
+        // AGA hard stop
+        if (fetchUnitSize > 1) {
+            
+            state.bprun = false;
+            state.lastFu = false;
+            state.stopreq = false;
+            state.cnt = 0;
+        }
     }
 }
 
@@ -461,123 +468,280 @@ Sequencer::updateBplJumpTable(i16 end)
 }
 
 void
-Sequencer::computeFetchUnit(u16 bplcon0)
+Sequencer::computeFetchUnit(u16 bplcon0, u16 fmode)
 {
-    auto bpu = bplcon0 >> 12 & 0b111;
+    memset(fetch, 0, sizeof(fetch));
+    
+    if (agnus.isAGA()) {
+        
+        u16 bpu = (bplcon0 & 0x7000) >> 12 | (bplcon0 & 0x0010) >> 1;
+        u16 fm = agnus.fmode & 0b11;
+                
+        switch (agnus.resolution(bplcon0)) {
+                
+            case Resolution::LORES:
+                
+                fetchUnitSize = (fm == 0b11) ? 4 : (fm == 0b00) ? 1 : 2;
 
-    switch (agnus.resolution(bplcon0)) {
+                switch (bpu) {
+                        
+                    case 1: computeLoresFetchUnit <1> (fm); break;
+                    case 2: computeLoresFetchUnit <2> (fm); break;
+                    case 3: computeLoresFetchUnit <3> (fm); break;
+                    case 4: computeLoresFetchUnit <4> (fm); break;
+                    case 5: computeLoresFetchUnit <5> (fm); break;
+                    case 6: computeLoresFetchUnit <6> (fm); break;
+                    case 7: computeLoresFetchUnit <7> (fm); break;
+                    case 8: computeLoresFetchUnit <8> (fm); break;
 
-        case Resolution::LORES:
+                    default:
+                        computeLoresFetchUnit <0> (fm); break;
+                }
+                break;
+                
+            case Resolution::HIRES:
+                
+                fetchUnitSize = (fm == 0b11) ? 2 : 1;
 
-            switch (bpu) {
+                if (fm == 0b00 && bpu > 4) bpu = 0;
 
-                case 0: computeLoresFetchUnit <0> (); break;
-                case 1: computeLoresFetchUnit <1> (); break;
-                case 2: computeLoresFetchUnit <2> (); break;
-                case 3: computeLoresFetchUnit <3> (); break;
-                case 4: computeLoresFetchUnit <4> (); break;
-                case 5: computeLoresFetchUnit <5> (); break;
-                case 6: computeLoresFetchUnit <6> (); break;
-                case 7: computeLoresFetchUnit <4> (); break;
-            }
-            break;
+                switch (bpu) {
+                        
+                    case 1: computeHiresFetchUnit <1> (fm); break;
+                    case 2: computeHiresFetchUnit <2> (fm); break;
+                    case 3: computeHiresFetchUnit <3> (fm); break;
+                    case 4: computeHiresFetchUnit <4> (fm); break;
+                    case 5: computeHiresFetchUnit <5> (fm); break;
+                    case 6: computeHiresFetchUnit <6> (fm); break;
+                    case 7: computeHiresFetchUnit <7> (fm); break;
+                    case 8: computeHiresFetchUnit <8> (fm); break;
+                        
+                    default:
+                        computeHiresFetchUnit <0> (fm); break;
+                }
+                break;
+                
+            case Resolution::SHRES:
+                
+                fetchUnitSize = 1;
 
-        case Resolution::HIRES:
+                if (bpu > ((fm == 0b11) ? 8 : (fm == 0b00) ? 2 : 4)) bpu = 0;
 
-            switch (bpu) {
+                switch (bpu) {
+                        
+                    case 1: computeShresFetchUnit <1> (fm); break;
+                    case 2: computeShresFetchUnit <2> (fm); break;
+                    case 3: computeShresFetchUnit <3> (fm); break;
+                    case 4: computeShresFetchUnit <4> (fm); break;
+                    case 5: computeShresFetchUnit <5> (fm); break;
+                    case 6: computeShresFetchUnit <6> (fm); break;
+                    case 7: computeShresFetchUnit <7> (fm); break;
+                    case 8: computeShresFetchUnit <8> (fm); break;
+                        
+                    default:
+                        computeShresFetchUnit <0> (fm); break;
+                }
+                break;
+        }
+        
+    } else {
+        
+        auto bpu = (bplcon0 & 0x7000) >> 12;
+                
+        switch (agnus.resolution(bplcon0)) {
+                
+            case Resolution::LORES:
+                
+                fetchUnitSize = 1;
+                
+                switch (bpu) {
+                        
+                    case 1: computeLoresFetchUnit <1> (); break;
+                    case 2: computeLoresFetchUnit <2> (); break;
+                    case 3: computeLoresFetchUnit <3> (); break;
+                    case 4: computeLoresFetchUnit <4> (); break;
+                    case 5: computeLoresFetchUnit <5> (); break;
+                    case 6: computeLoresFetchUnit <6> (); break;
+                    case 7: computeLoresFetchUnit <4> (); break;
 
-                case 0: computeHiresFetchUnit <0> (); break;
-                case 1: computeHiresFetchUnit <1> (); break;
-                case 2: computeHiresFetchUnit <2> (); break;
-                case 3: computeHiresFetchUnit <3> (); break;
-                case 4: computeHiresFetchUnit <4> (); break;
-                case 5: computeHiresFetchUnit <0> (); break;
-                case 6: computeHiresFetchUnit <0> (); break;
-                case 7: computeHiresFetchUnit <0> (); break;
-            }
-            break;
-
-        case Resolution::SHRES:
-
-            switch (bpu) {
-
-                case 0: computeShresFetchUnit <0> (); break;
-                case 1: computeShresFetchUnit <1> (); break;
-                case 2: computeShresFetchUnit <2> (); break;
-                case 3: computeShresFetchUnit <0> (); break;
-                case 4: computeShresFetchUnit <0> (); break;
-                case 5: computeShresFetchUnit <0> (); break;
-                case 6: computeShresFetchUnit <0> (); break;
-                case 7: computeShresFetchUnit <0> (); break;
-            }
-            break;
+                    default:
+                        computeLoresFetchUnit <0> (); break;
+                }
+                break;
+                
+            case Resolution::HIRES:
+                
+                fetchUnitSize = 1;
+                
+                switch (bpu) {
+                        
+                    case 1: computeHiresFetchUnit <1> (); break;
+                    case 2: computeHiresFetchUnit <2> (); break;
+                    case 3: computeHiresFetchUnit <3> (); break;
+                    case 4: computeHiresFetchUnit <4> (); break;
+                        
+                    default:
+                        computeHiresFetchUnit <0> (); break;
+                }
+                break;
+                
+            case Resolution::SHRES:
+                
+                fetchUnitSize = 1;
+                
+                switch (bpu) {
+                        
+                    case 1: computeShresFetchUnit <1> (); break;
+                    case 2: computeShresFetchUnit <2> (); break;
+                        
+                    default:
+                        computeShresFetchUnit <0> (); break;
+                }
+                break;
+        }
     }
 }
 
 template <u8 channels> void
-Sequencer::computeLoresFetchUnit()
+Sequencer::computeLoresFetchUnit(u16 fmode)
 {
-    fetch[0][0] = EVENT_NONE;
+    fetch[0][0] = channels < 8 ? EVENT_NONE : BPL_L8;
     fetch[0][1] = channels < 4 ? EVENT_NONE : BPL_L4;
     fetch[0][2] = channels < 6 ? EVENT_NONE : BPL_L6;
     fetch[0][3] = channels < 2 ? EVENT_NONE : BPL_L2;
-    fetch[0][4] = EVENT_NONE;
+    fetch[0][4] = channels < 7 ? EVENT_NONE : BPL_L7;
     fetch[0][5] = channels < 3 ? EVENT_NONE : BPL_L3;
     fetch[0][6] = channels < 5 ? EVENT_NONE : BPL_L5;
     fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_L1;
 
-    fetch[1][0] = EVENT_NONE;
+    fetch[1][0] = channels < 8 ? EVENT_NONE : BPL_L8_MOD;
     fetch[1][1] = channels < 4 ? EVENT_NONE : BPL_L4_MOD;
     fetch[1][2] = channels < 6 ? EVENT_NONE : BPL_L6_MOD;
     fetch[1][3] = channels < 2 ? EVENT_NONE : BPL_L2_MOD;
-    fetch[1][4] = EVENT_NONE;
+    fetch[1][4] = channels < 7 ? EVENT_NONE : BPL_L7_MOD;
     fetch[1][5] = channels < 3 ? EVENT_NONE : BPL_L3_MOD;
     fetch[1][6] = channels < 5 ? EVENT_NONE : BPL_L5_MOD;
     fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_L1_MOD;
 }
 
 template <u8 channels> void
-Sequencer::computeHiresFetchUnit()
+Sequencer::computeHiresFetchUnit(u16 fmode)
 {
-    fetch[0][0] = channels < 4 ? EVENT_NONE : BPL_H4;
-    fetch[0][1] = channels < 2 ? EVENT_NONE : BPL_H2;
-    fetch[0][2] = channels < 3 ? EVENT_NONE : BPL_H3;
-    fetch[0][3] = channels < 1 ? EVENT_NONE : BPL_H1;
-    fetch[0][4] = channels < 4 ? EVENT_NONE : BPL_H4;
-    fetch[0][5] = channels < 2 ? EVENT_NONE : BPL_H2;
-    fetch[0][6] = channels < 3 ? EVENT_NONE : BPL_H3;
-    fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_H1;
-
-    fetch[1][0] = channels < 4 ? EVENT_NONE : BPL_H4;
-    fetch[1][1] = channels < 2 ? EVENT_NONE : BPL_H2;
-    fetch[1][2] = channels < 3 ? EVENT_NONE : BPL_H3;
-    fetch[1][3] = channels < 1 ? EVENT_NONE : BPL_H1;
-    fetch[1][4] = channels < 4 ? EVENT_NONE : BPL_H4_MOD;
-    fetch[1][5] = channels < 2 ? EVENT_NONE : BPL_H2_MOD;
-    fetch[1][6] = channels < 3 ? EVENT_NONE : BPL_H3_MOD;
-    fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_H1_MOD;
+    switch (fmode & 0b11) {
+            
+        case 0b00:
+            
+            fetch[0][0] = channels < 4 ? EVENT_NONE : BPL_H4;
+            fetch[0][1] = channels < 2 ? EVENT_NONE : BPL_H2;
+            fetch[0][2] = channels < 3 ? EVENT_NONE : BPL_H3;
+            fetch[0][3] = channels < 1 ? EVENT_NONE : BPL_H1;
+            fetch[0][4] = channels < 4 ? EVENT_NONE : BPL_H4;
+            fetch[0][5] = channels < 2 ? EVENT_NONE : BPL_H2;
+            fetch[0][6] = channels < 3 ? EVENT_NONE : BPL_H3;
+            fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_H1;
+            
+            fetch[1][0] = channels < 4 ? EVENT_NONE : BPL_H4;
+            fetch[1][1] = channels < 2 ? EVENT_NONE : BPL_H2;
+            fetch[1][2] = channels < 3 ? EVENT_NONE : BPL_H3;
+            fetch[1][3] = channels < 1 ? EVENT_NONE : BPL_H1;
+            fetch[1][4] = channels < 4 ? EVENT_NONE : BPL_H4_MOD;
+            fetch[1][5] = channels < 2 ? EVENT_NONE : BPL_H2_MOD;
+            fetch[1][6] = channels < 3 ? EVENT_NONE : BPL_H3_MOD;
+            fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_H1_MOD;
+            break;
+            
+        default:
+            
+            fetch[0][0] = channels < 8 ? EVENT_NONE : BPL_H8;
+            fetch[0][1] = channels < 4 ? EVENT_NONE : BPL_H4;
+            fetch[0][2] = channels < 6 ? EVENT_NONE : BPL_H6;
+            fetch[0][3] = channels < 2 ? EVENT_NONE : BPL_H2;
+            fetch[0][4] = channels < 7 ? EVENT_NONE : BPL_H7;
+            fetch[0][5] = channels < 3 ? EVENT_NONE : BPL_H3;
+            fetch[0][6] = channels < 5 ? EVENT_NONE : BPL_H5;
+            fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_H1;
+            
+            fetch[1][0] = channels < 8 ? EVENT_NONE : BPL_H8_MOD;
+            fetch[1][1] = channels < 4 ? EVENT_NONE : BPL_H4_MOD;
+            fetch[1][2] = channels < 6 ? EVENT_NONE : BPL_H6_MOD;
+            fetch[1][3] = channels < 2 ? EVENT_NONE : BPL_H2_MOD;
+            fetch[1][4] = channels < 7 ? EVENT_NONE : BPL_H7_MOD;
+            fetch[1][5] = channels < 3 ? EVENT_NONE : BPL_H3_MOD;
+            fetch[1][6] = channels < 5 ? EVENT_NONE : BPL_H5_MOD;
+            fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_H1_MOD;
+            break;
+    }
 }
 
 template <u8 channels> void
-Sequencer::computeShresFetchUnit()
+Sequencer::computeShresFetchUnit(u16 fmode)
 {
-    fetch[0][0] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[0][1] = channels < 1 ? EVENT_NONE : BPL_S1;
-    fetch[0][2] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[0][3] = channels < 1 ? EVENT_NONE : BPL_S1;
-    fetch[0][4] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[0][5] = channels < 1 ? EVENT_NONE : BPL_S1;
-    fetch[0][6] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_S1;
+    switch (fmode & 0b11) {
+            
+        case 0b00:
+            
+            fetch[0][0] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][1] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[0][2] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][3] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[0][4] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][5] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[0][6] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_S1;
+            
+            fetch[1][0] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[1][1] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[1][2] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[1][3] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[1][4] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[1][5] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[1][6] = channels < 2 ? EVENT_NONE : BPL_S2_MOD;
+            fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_S1_MOD;
+            break;
+            
+        case 0b01:
+        case 0b10:
 
-    fetch[1][0] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[1][1] = channels < 1 ? EVENT_NONE : BPL_S1;
-    fetch[1][2] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[1][3] = channels < 1 ? EVENT_NONE : BPL_S1;
-    fetch[1][4] = channels < 2 ? EVENT_NONE : BPL_S2;
-    fetch[1][5] = channels < 1 ? EVENT_NONE : BPL_S1;
-    fetch[1][6] = channels < 2 ? EVENT_NONE : BPL_S2_MOD;
-    fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_S1_MOD;
+            fetch[0][0] = channels < 4 ? EVENT_NONE : BPL_S4;
+            fetch[0][1] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][2] = channels < 3 ? EVENT_NONE : BPL_S3;
+            fetch[0][3] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[0][4] = channels < 4 ? EVENT_NONE : BPL_S4;
+            fetch[0][5] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][6] = channels < 3 ? EVENT_NONE : BPL_S3;
+            fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_S1;
+
+            fetch[1][0] = channels < 4 ? EVENT_NONE : BPL_S4;
+            fetch[1][1] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[1][2] = channels < 3 ? EVENT_NONE : BPL_S3;
+            fetch[1][3] = channels < 1 ? EVENT_NONE : BPL_S1;
+            fetch[1][4] = channels < 4 ? EVENT_NONE : BPL_S4_MOD;
+            fetch[1][5] = channels < 2 ? EVENT_NONE : BPL_S2_MOD;
+            fetch[1][6] = channels < 3 ? EVENT_NONE : BPL_S3_MOD;
+            fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_S1_MOD;
+            break;
+            
+        case 0b11:
+
+            fetch[0][0] = channels < 8 ? EVENT_NONE : BPL_S8;
+            fetch[0][1] = channels < 4 ? EVENT_NONE : BPL_S4;
+            fetch[0][2] = channels < 6 ? EVENT_NONE : BPL_S6;
+            fetch[0][3] = channels < 2 ? EVENT_NONE : BPL_S2;
+            fetch[0][4] = channels < 7 ? EVENT_NONE : BPL_S7;
+            fetch[0][5] = channels < 3 ? EVENT_NONE : BPL_S3;
+            fetch[0][6] = channels < 5 ? EVENT_NONE : BPL_S5;
+            fetch[0][7] = channels < 1 ? EVENT_NONE : BPL_S1;
+
+            fetch[1][0] = channels < 8 ? EVENT_NONE : BPL_S8_MOD;
+            fetch[1][1] = channels < 4 ? EVENT_NONE : BPL_S4_MOD;
+            fetch[1][2] = channels < 6 ? EVENT_NONE : BPL_S6_MOD;
+            fetch[1][3] = channels < 2 ? EVENT_NONE : BPL_S2_MOD;
+            fetch[1][4] = channels < 7 ? EVENT_NONE : BPL_S7_MOD;
+            fetch[1][5] = channels < 3 ? EVENT_NONE : BPL_S3_MOD;
+            fetch[1][6] = channels < 5 ? EVENT_NONE : BPL_S5_MOD;
+            fetch[1][7] = channels < 1 ? EVENT_NONE : BPL_S1_MOD;
+            break;
+    }
 }
 
 }

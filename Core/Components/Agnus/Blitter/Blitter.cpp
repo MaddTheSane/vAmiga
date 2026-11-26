@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "Blitter.h"
 #include "Amiga.h"
 #include "Thread.h"
@@ -36,7 +36,7 @@ Blitter::_initialize()
                 inclPattern |= carry << bit; // inclusive fill
                 exclPattern ^= carry << bit; // exclusive fill
 
-                if (byte & (1 << bit)) carry = !carry;
+                if (byte & (isize(1) << bit)) carry = !carry;
             }
             fillPattern[0][carryIn][byte] = inclPattern;
             fillPattern[1][carryIn][byte] = exclPattern;
@@ -62,7 +62,7 @@ Blitter::_didReset(bool hard)
 void
 Blitter::_run()
 {
-    if constexpr (debug::BLT_MEM_GUARD) {
+    if CONSTEXPR (BLT_MEM_GUARD) {
 
         memguard.resize(mem.getConfig().chipSize);
         memguard.clear();
@@ -128,7 +128,7 @@ Blitter::doMintermLogic(u16 a, u16 b, u16 c, u8 minterm) const
 {
     u16 result = (u16)doMintermLogicQuick(a, b, c, minterm);
 
-    if constexpr (debug::BLT_DEBUG) {
+    if CONSTEXPR (BLT_MINTERM_CHECK) {
 
         u16 result2 = 0;
         
@@ -141,7 +141,7 @@ Blitter::doMintermLogic(u16 a, u16 b, u16 c, u8 minterm) const
         if (minterm & 0b00000010) result2 |= ~a & ~b &  c;
         if (minterm & 0b00000001) result2 |= ~a & ~b & ~c;
 
-        if (result != result2) fatal("Blitter minterm error\n");
+        if (result != result2) logmsg(LOG_FATAL, "Blitter minterm error\n");
     }
     
     return result;
@@ -416,7 +416,7 @@ Blitter::doFill(u16 &data, bool &carry) const
 {
     assert(carry == 0 || carry == 1);
 
-    logdebug(BLT_DEBUG, "data = %X carry = %X\n", data, carry);
+    logmsg(LOG_BLT, "data = %X carry = %X\n", data, carry);
     
     u8 dataHi = HI_BYTE(data);
     u8 dataLo = LO_BYTE(data);
@@ -502,11 +502,11 @@ Blitter::beginBlit()
 
     if (bltconLINE()) {
 
-        if constexpr (debug::BLT_CHECKSUM) {
+        if CONSTEXPR (BLT_CHECKSUM) {
 
             linecount++;
             check1 = check2 = Hashable::fnvInit32();
-            loginfo(BLT_CHECKSUM, "Line %ld (%d,%d) (%d%d%d%d)[%x] (%d %d %d %d) %x %x %x %x\n",
+            logmsg(LOG_DEBUG, "Line %td (%d,%d) (%d%d%d%d)[%x] (%d %d %d %d) %x %x %x %x\n",
                     linecount, bltsizeH, bltsizeV,
                     bltconUSEA(), bltconUSEB(), bltconUSEC(), bltconUSED(),
                     bltcon0,
@@ -521,11 +521,11 @@ Blitter::beginBlit()
 
     } else {
 
-        if constexpr (debug::BLT_CHECKSUM) {
+        if CONSTEXPR (BLT_CHECKSUM) {
 
             copycount++;
             check1 = check2 = Hashable::fnvInit32();
-            loginfo(BLT_CHECKSUM, "Blit %ld (%d,%d) (%d%d%d%d)[%x] (%d %d %d %d) %x %x %x %x %s%s\n",
+            logmsg(LOG_DEBUG, "Blit %td (%d,%d) (%d%d%d%d)[%x] (%d %d %d %d) %x %x %x %x %s%s\n",
                     copycount,
                     bltsizeH, bltsizeV,
                     bltconUSEA(), bltconUSEB(), bltconUSEC(), bltconUSED(),
@@ -548,7 +548,7 @@ Blitter::beginLineBlit(isize level)
     static u64 verbose = 0;
 
     if (verbose++ == 0) {
-        loginfo(BLT_CHECKSUM, "Performing level %ld line blits.\n", level);
+        if CONSTEXPR (BLT_CHECKSUM) logmsg(LOG_DEBUG, "Performing level %td line blits.\n", level);
     }
     if (bltcon0 & BLTCON0_USEB) {
         xfiles("Performing line blit with channel B enabled\n");
@@ -574,7 +574,7 @@ Blitter::beginCopyBlit(isize level)
     static u64 verbose = 0;
 
     if (verbose++ == 0) {
-        loginfo(BLT_CHECKSUM, "Performing level %ld copy blits.\n", level);
+        if CONSTEXPR (BLT_CHECKSUM) logmsg(LOG_DEBUG, "Performing level %td copy blits.\n", level);
     }
 
     switch (level) {
@@ -591,7 +591,7 @@ Blitter::beginCopyBlit(isize level)
 void
 Blitter::clearBusyFlag()
 {
-    loginfo(BLTTIM_DEBUG, "(%ld,%ld) Blitter bbusy\n", agnus.pos.v, agnus.pos.h);
+    logmsg(LOG_BLTTIM, "(%td,%td) Blitter bbusy\n", agnus.pos.v, agnus.pos.h);
 
     // Clear the Blitter busy flag
     bbusy = false;
@@ -600,20 +600,22 @@ Blitter::clearBusyFlag()
 void
 Blitter::endBlit()
 {
-    loginfo(BLTTIM_DEBUG, "(%ld,%ld) Blitter terminates\n", agnus.pos.v, agnus.pos.h);
+    logmsg(LOG_BLTTIM, "(%td,%td) Blitter terminates\n", agnus.pos.v, agnus.pos.h);
     
     running = false;
-    if constexpr (debug::BLT_MEM_GUARD) blitcount++;
+    if CONSTEXPR (BLT_MEM_GUARD) blitcount++;
     
     // Clear the Blitter slot
     agnus.cancel<SLOT_BLT>();
     
     // Dump checksums if requested
-    loginfo(BLT_CHECKSUM,
-          "check1: %x check2: %x ABCD: %x %x %x %x\n",
-          check1, check2,
-          bltapt & agnus.ptrMask, bltbpt & agnus.ptrMask,
-          bltcpt & agnus.ptrMask, bltdpt & agnus.ptrMask);
+    if CONSTEXPR (BLT_CHECKSUM) {
+        logmsg(LOG_DEBUG,
+              "check1: %x check2: %x ABCD: %x %x %x %x\n",
+              check1, check2,
+              bltapt & agnus.ptrMask, bltbpt & agnus.ptrMask,
+              bltcpt & agnus.ptrMask, bltdpt & agnus.ptrMask);
+    }
     
     // Let the Copper know about the termination
     copper.blitterDidTerminate();

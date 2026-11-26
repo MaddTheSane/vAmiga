@@ -144,9 +144,12 @@ private:
     u16 dmaDAS;
 
     // Current layout of a fetch unit
-    EventID fetch[2][8];
+    EventID fetch[2][32];
 
-public:
+    // Size of a single fetch unit in words
+    u8 fetchUnitSize = 1;
+  
+ public:
 
     // Currently scheduled events
     EventID bplEvent[HPOS_CNT];
@@ -224,6 +227,7 @@ public:
         CLONE(dmaDAS)
         CLONE_ARRAY(fetch[0])
         CLONE_ARRAY(fetch[1])
+        CLONE(fetchUnitSize)
         CLONE_ARRAY(bplEvent)
         CLONE_ARRAY(dasEvent)
         CLONE_ARRAY(nextBplEvent)
@@ -266,6 +270,7 @@ private:
 
         << dmaDAS
         << fetch
+        << fetchUnitSize
         << bplEvent
         << dasEvent
         << nextBplEvent
@@ -343,6 +348,9 @@ public:
     
 public:
 
+    // Returns the fetch unit size in words
+    isize getFetchUnitSize() const { return fetchUnitSize; }
+    
     // Recomputes the BPL event table
     void computeBplEventTable(const SigRecorder &sr);
 
@@ -367,11 +375,14 @@ private:
     void updateBplJumpTable(i16 end = HPOS_MAX);
 
     // Computes the layout of a single fetch unit
-    void computeFetchUnit(u16 dmacon);
-    template <u8 channels> void computeLoresFetchUnit();
-    template <u8 channels> void computeHiresFetchUnit();
-    template <u8 channels> void computeShresFetchUnit();
-
+    void computeFetchUnit(u16 bplcon0, u16 fmode);
+    template <u8 channels> void computeLoresFetchUnit(u16 fmode = 0);
+    template <u8 channels> void computeHiresFetchUnit(u16 fmode = 0);
+    template <u8 channels> void computeShresFetchUnit(u16 fmode = 0);
+    
+    // Returns the bit mask for wrapping the fetch unit counter
+    u8 cntMask() const { return fetchUnitSize * 4 - 1; }
+    
     
     //
     // Managing the disk, audio, sprite time slot table (SequencerDas.cpp)

@@ -7,7 +7,7 @@
 // See https://mozilla.org/MPL/2.0 for license information
 // -----------------------------------------------------------------------------
 
-#include "config.h"
+#include "vaconfig.h"
 #include "FloppyDrive.h"
 #include "Amiga.h"
 #include "FileSystems/Amiga/FSBootBlockImage.h"
@@ -571,7 +571,7 @@ FloppyDrive::getDriveId() const
         //     3.5" DD: 0xFFFFFFFF
         //     3.5" HD: 0xAAAAAAAA if an HD disk is inserted
         //              0xFFFFFFFF if no disk or a DD disk is inserted
-        //     5.25"SD: 0x55555555
+        //     5.25"DD: 0x55555555
         
         switch(config.type) {
                 
@@ -758,7 +758,7 @@ FloppyDrive::setMotor(bool value)
     msgQueue.put(Msg::DRIVE_LED, DriveMsg { i16(objid), value, 0, 0 });
     msgQueue.put(Msg::DRIVE_MOTOR, DriveMsg { i16(objid), value, 0, 0 });
 
-    loginfo(DSK_DEBUG, "Motor %s [%d]\n", motor ? "on" : "off", idCount);
+    logmsg(LOG_DSK, "Motor %s [%d]\n", motor ? "on" : "off", idCount);
 }
 
 bool
@@ -847,7 +847,7 @@ FloppyDrive::write16AndRotate(u16 value)
 void
 FloppyDrive::rotate()
 {
-    long last = disk ? disk->track[head.track()].size() : 12668 * 8;
+    isize last = disk ? disk->track[head.track()].size() : 12668 * 8;
 
     head.offset += 8;
 
@@ -866,7 +866,7 @@ FloppyDrive::rotate()
 void
 FloppyDrive::findSyncMark()
 {
-    long length = disk ? disk->track[head.track()].size() / 8 : 0;
+    isize length = disk ? disk->track[head.track()].size() / 8 : 0;
 
     for (isize i = 0; i < length; i++) {
 
@@ -875,7 +875,7 @@ FloppyDrive::findSyncMark()
         break;
     }
 
-    logdebug(DSK_DEBUG, "Moving to SYNC mark at offset %ld\n", head.offset);
+    logmsg(LOG_DSK, "Moving to SYNC mark at offset %td\n", head.offset);
 }
 
 bool
@@ -884,14 +884,14 @@ FloppyDrive::readyToStepUp() const
     // Check step delay
     if (agnus.clock - latestStep < getStepPulseDelay()) {
 
-        loginfo(DSK_CHECKSUM, "Ignoring head step\n");
+        if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG, "Ignoring head step\n");
         return false;
     }
 
     // If the step direction reverses, some extra-time is needed (?)
     if (agnus.clock - latestStepDown < getRevStepPulseDelay()) {
 
-        loginfo(DSK_CHECKSUM, "Ignoring reverse head step\n");
+        if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG, "Ignoring reverse head step\n");
         return false;
     }
 
@@ -904,14 +904,14 @@ FloppyDrive::readyToStepDown() const
     // Check step delay
     if (agnus.clock - latestStep < getStepPulseDelay()) {
 
-        loginfo(DSK_CHECKSUM, "Ignoring head step\n");
+        if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG, "Ignoring head step\n");
         return false;
     }
 
     // If the step direction reverses, some extra-time is needed (?)
     if (agnus.clock - latestStepUp < getRevStepPulseDelay()) {
 
-        loginfo(DSK_CHECKSUM, "Ignoring reverse head step\n");
+        if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG, "Ignoring reverse head step\n");
         return false;
     }
 
@@ -945,7 +945,7 @@ FloppyDrive::step(isize dir)
             latestStep = latestStepDown = agnus.clock;
         }
 
-        loginfo(DSK_CHECKSUM, "Stepping down to cylinder %ld\n", head.cylinder);
+        if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG, "Stepping down to cylinder %td\n", head.cylinder);
 
     } else {
 
@@ -966,13 +966,13 @@ FloppyDrive::step(isize dir)
             latestStep = latestStepUp = agnus.clock;
         }
 
-        loginfo(DSK_CHECKSUM, "Stepping up to cylinder %ld\n", head.cylinder);
+        if CONSTEXPR (DSK_CHECKSUM) logmsg(LOG_DEBUG, "Stepping up to cylinder %td\n", head.cylinder);
     }
     
     if (didStep) {
 
         // Push drive head forward
-        if constexpr (debug::ALIGN_HEAD) head.offset = 0;
+        if CONSTEXPR (ALIGN_HEAD) head.offset = 0;
 
         // Notify the GUI
         if (pollsForDisk()) {
@@ -1045,7 +1045,7 @@ FloppyDrive::getDisk()
 bool
 FloppyDrive::isInsertable(Diameter t, Density d) const
 {
-    loginfo(DSK_DEBUG,
+    logmsg(LOG_DSK,
           "isInsertable(%s, %s)\n", DiameterEnum::key(t), DensityEnum::key(d));
     
     switch (config.type) {
@@ -1079,7 +1079,7 @@ FloppyDrive::isInsertable(const FloppyDisk &disk) const
 template <EventSlot s> void
 FloppyDrive::ejectDisk(Cycle delay)
 {
-    loginfo(DSK_DEBUG, "ejectDisk <%ld> (%lld)\n", s, delay);
+    logmsg(LOG_DSK, "ejectDisk <%ld> (%lld)\n", s, delay);
     
     // Schedule an ejection event
     agnus.scheduleRel <s> (delay, DCH_EJECT);
@@ -1091,7 +1091,7 @@ FloppyDrive::ejectDisk(Cycle delay)
 void
 FloppyDrive::ejectDisk(Cycle delay)
 {
-    loginfo(DSK_DEBUG, "ejectDisk(%lld)\n", delay);
+    logmsg(LOG_DSK, "ejectDisk(%lld)\n", delay);
     
     if (objid == 0) ejectDisk <SLOT_DC0> (delay);
     if (objid == 1) ejectDisk <SLOT_DC1> (delay);
@@ -1104,7 +1104,7 @@ FloppyDrive::insertDisk(std::unique_ptr<FloppyDisk> disk, Cycle delay)
 {
     assert(disk != nullptr);
     
-    loginfo(DSK_DEBUG, "insertDisk <%ld> (%lld)\n", s, delay);
+    logmsg(LOG_DSK, "insertDisk <%ld> (%lld)\n", s, delay);
 
     // Only proceed if the provided disk is compatible with this drive
     if (!isInsertable(*disk)) throw DeviceError(DeviceError::DSK_INCOMPATIBLE);
@@ -1195,7 +1195,7 @@ FloppyDrive::catchFile(const fs::path &path)
 void
 FloppyDrive::insertDisk(std::unique_ptr<FloppyDisk> disk, Cycle delay)
 {
-    loginfo(DSK_DEBUG, "insertDisk(%lld)\n", delay);
+    logmsg(LOG_DSK, "insertDisk(%lld)\n", delay);
     
     if (objid == 0) insertDisk <SLOT_DC0> (std::move(disk), delay);
     if (objid == 1) insertDisk <SLOT_DC1> (std::move(disk), delay);
@@ -1206,7 +1206,23 @@ FloppyDrive::insertDisk(std::unique_ptr<FloppyDisk> disk, Cycle delay)
 void
 FloppyDrive::insertNew(FSFormat dos, BootBlockId bb, string name, const fs::path &path)
 {
-    loginfo(DSK_DEBUG,
+    try {
+
+        insertNewUnreported(dos, bb, name, path);
+
+    } catch (...) {
+
+        // Inform the GUI (the exception is also passed on to the caller)
+        msgQueue.put(Message { .type = Msg::DISK_INSERT, .drive = DriveMsg { i16(objid), 0, 0, 0 } },
+                     "", std::current_exception());
+        throw;
+    }
+}
+
+void
+FloppyDrive::insertNewUnreported(FSFormat dos, BootBlockId bb, string name, const fs::path &path)
+{
+    logmsg(LOG_DSK,
           "insertNew(%s, %s, %s, %s)\n",
           FSFormatEnum::key(dos), BootBlockIdEnum::key(bb), name.c_str(), path.string().c_str());
 
@@ -1218,8 +1234,9 @@ FloppyDrive::insertNew(FSFormat dos, BootBlockId bb, string name, const fs::path
     auto vol = Volume(adf);
     auto fs = FileSystem(vol);
 
-    // Format the file system
+    // Format the file system and name it
     fs.format(dos);
+    fs.setName(FSName(name));
 
     // If a path is given, import files
     if (!path.empty()) fs.importer.import(path);
@@ -1228,23 +1245,29 @@ FloppyDrive::insertNew(FSFormat dos, BootBlockId bb, string name, const fs::path
     // auto dev = make_unique<Device>(GeometryDescriptor(diameter(), density()));
     // auto fs = FileSystemFactory::createLowLevel(*dev, diameter(), density(), dos, path);
 
-    // Make the volume bootable
-    fs.makeBootable(bb);
+    /* Make the volume bootable
+     *
+     * Only a formatted volume has boot blocks to write to -- format() leaves
+     * an unformatted disk untouched, so asking for one here would walk into
+     * makeBootable()'s own assertion about block 0 and 1.
+     */
+    if (dos != FSFormat::NODOS) fs.makeBootable(bb);
 
     // Check file system consistency
-    if constexpr (debug::FS_DEBUG) fs.doctor.xray(true, std::cout, false);
+    if CONSTEXPR (FS_VERIFY) fs.doctor.xray(true, std::cout, false);
 
     // Force the ADF to update
     fs.flush();
 
     // Insert the ADF
     swapDisk(adf);
+
 }
 
 void
 FloppyDrive::swapDisk(std::unique_ptr<FloppyDisk> disk)
 {
-    loginfo(DSK_DEBUG, "swapDisk()\n");
+    logmsg(LOG_DSK, "swapDisk()\n");
     
     // Only proceed if the provided disk is compatible with this drive
     if (!isInsertable(*disk)) throw DeviceError(DeviceError::DSK_INCOMPATIBLE);
@@ -1276,33 +1299,73 @@ FloppyDrive::swapDisk(class FloppyDiskImage &file)
 void
 FloppyDrive::swapDisk(const fs::path &path)
 {
-    if (!fs::is_directory(path)) {
-
-        auto file = FloppyDiskImage::make(path);
-        swapDisk(*file);
-        return;
-    }
-        
     try {
 
-        insertNew(FSFormat::OFS, BootBlockId::AMIGADOS_13, path.filename().string(), path);
+        if (!fs::is_directory(path)) {
 
-    }  catch (FSError &err) {
-        
-        if (err.fault() == FSError::FS_OUT_OF_SPACE) {
-
-            err.set_msg(string("The directory is too large. ") +
-                        string("The files do not fit onto a single ") +
-                        DensityEnum::key(density()) + " disk.");
+            auto file = FloppyDiskImage::make(path);
+            swapDisk(*file);
+            return;
         }
+
+        try {
+
+            insertNewUnreported(FSFormat::OFS, BootBlockId::AMIGADOS_13, path.filename().string(), path);
+
+        }  catch (FSError &err) {
+
+            if (err.fault() == FSError::FS_OUT_OF_SPACE) {
+
+                err.set_msg(string("The directory is too large. ") +
+                            string("The files do not fit onto a single ") +
+                            DensityEnum::key(density()) + " disk.");
+            }
+            throw;
+        }
+
+    } catch (...) {
+
+        // Inform the GUI (the exception is also passed on to the caller)
+        msgQueue.put(Message { .type = Msg::DISK_INSERT, .drive = DriveMsg { i16(objid), 0, 0, 0 } },
+                     "", std::current_exception());
         throw;
     }
+}
+
+namespace {
+
+/* The library only offers a path-based factory for FloppyDiskImage
+ * (FloppyDiskImage::make(path)), which infers the format from the file
+ * itself. There is no buffer-based equivalent, so we replicate the format
+ * dispatch here for the in-memory case (e.g., disks dropped from the GUI or
+ * inserted via the public API without going through the file system).
+ */
+unique_ptr<FloppyDiskImage>
+makeFloppyDiskImage(const u8 *buf, isize len, ImageFormat fmt)
+{
+    switch (fmt) {
+
+        case ImageFormat::ADF:  return make_unique<ADFFile>(buf, len);
+        case ImageFormat::EADF: return make_unique<EADFFile>(buf, len);
+        case ImageFormat::IMG:  return make_unique<IMGFile>(buf, len);
+        case ImageFormat::ST:   return make_unique<STFile>(buf, len);
+        case ImageFormat::DMS:  return make_unique<DMSFile>(buf, len);
+        case ImageFormat::EXE:  return make_unique<EXEFile>(buf, len);
+        case ImageFormat::D64:  return make_unique<D64File>(buf, len);
+
+        default:
+            break;
+    }
+
+    throw IOError(IOError::FILE_TYPE_UNSUPPORTED);
+}
+
 }
 
 void
 FloppyDrive::swapDisk(const u8 *buf, isize len, ImageFormat fmt)
 {
-    auto file = FloppyDiskImage::make(buf, len, fmt);
+    auto file = makeFloppyDiskImage(buf, len, fmt);
     swapDisk(*file);
 }
 

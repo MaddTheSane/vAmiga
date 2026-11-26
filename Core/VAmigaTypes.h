@@ -17,6 +17,7 @@
 #include "Infrastructure/CoreObjectTypes.h"
 #include "Infrastructure/CoreComponentTypes.h"
 #include "Infrastructure/GuardListTypes.h"
+#include "Infrastructure/HostTypes.h"
 #include "Infrastructure/MsgQueueTypes.h"
 
 // Components
@@ -47,11 +48,11 @@
 
 // Media
 #include "Media/Rom/RomFileTypes.h"
-#include "RetroVault/FileSystems/Amiga/FSTypes.h"
-#include "RetroVault/Images/ImageTypes.h"
+#include "rvlib/FileSystems/Amiga/FSTypes.h"
+#include "rvlib/Images/ImageTypes.h"
 
 // Miscellaneous
 #include "Misc/LogicAnalyzer/LogicAnalyzerTypes.h"
-#include "Misc/RemoteServers/RemoteManagerTypes.h"
-#include "Misc/RemoteServers/RemoteServerTypes.h"
-#include "Misc/RetroShell/RetroShellTypes.h"
+#include "RemoteServers/RemoteManagerTypes.h"
+#include "RemoteServers/RemoteServerTypes.h"
+#include "RetroShell/RetroShellTypes.h"

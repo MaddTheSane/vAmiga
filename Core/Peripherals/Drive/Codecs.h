@@ -22,12 +22,12 @@
 
 namespace vamiga {
 
-using retro::vault::image::ADFFile;
-using retro::vault::image::D64File;
-using retro::vault::image::EADFFile;
-using retro::vault::image::HDFFile;
-using retro::vault::image::DMSFile;
-using retro::vault::image::EXEFile;
+using retro::vault::ADFFile;
+using retro::vault::D64File;
+using retro::vault::EADFFile;
+using retro::vault::HDFFile;
+using retro::vault::DMSFile;
+using retro::vault::EXEFile;
 
 class Codec {
 
@@ -55,12 +55,6 @@ public:
     // Encoders and Decoders
     static void encodeEADF(const EADFFile &source, FloppyDisk &target);
     static void decodeEADF(EADFFile &target, const FloppyDisk &source);
-
-    static void encodeIMG(const IMGFile &source, FloppyDisk &target);
-    static void decodeIMG(IMGFile &target, const FloppyDisk &source);
-
-    static void encodeST(const STFile &source, FloppyDisk &target);
-    static void decodeST(STFile &target, const FloppyDisk &source);
 
     static void encodeDMS(const DMSFile &source, FloppyDisk &target);
 

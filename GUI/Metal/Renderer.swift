@@ -62,7 +62,6 @@ class Renderer: NSObject, MTKViewDelegate {
     
     var metalLayer: CAMetalLayer! = nil
     var splashScreen: SplashScreen! = nil
-    var onboarding: Onboarding! = nil
     var canvas: Canvas! = nil
     var console: Console! = nil
     var dropZone: DropZone! = nil
@@ -188,13 +187,19 @@ class Renderer: NSObject, MTKViewDelegate {
             
             // Process all pending messages
             var msg = Message()
-            while emu?.amiga.getMessage(&msg) == true {
-                parent.process(message: msg)
+            let exception = ExceptionWrapper()
+            while emu?.amiga.getMessage(&msg, exception: exception) == true {
+                
+                // A message that reports a failure comes with a description
+                let failed = exception.fault != 0 || exception.what != ""
+                parent.process(message: msg,
+                               attachment: msg.str.map { String(cString: $0) } ?? "",
+                               exception: failed ? exception : nil)
+                if failed { exception.fault = 0; exception.what = "" }
             }
         }
         
         splashScreen.update(frames: frames)
-        onboarding.update(frames: frames)
         dropZone.update(frames: frames)
         console.update(frames: frames)
         canvas.update(frames: frames)
@@ -221,7 +226,7 @@ class Renderer: NSObject, MTKViewDelegate {
                 if [50, 60, 100, 120, 200, 240].contains(newfps) {
 
                     fps = newfps
-                    emu?.set(.HOST_REFRESH_RATE, value: Int(fps))
+                    emu?.setAsync(.HOST_REFRESH_RATE, value: Int(fps))
                     loginfo(.vsync, "New GPU frame rate: \(fps)")
                 }
             }
