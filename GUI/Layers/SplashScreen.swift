@@ -25,7 +25,7 @@ class SplashScreen: Layer {
         super.init(renderer: renderer)
         
         alpha.set(1.0)
-        let img = NSImage(named: "background")!
+        let img = NSImage(resource: .background)
         bgTexture = img.toTexture(device: device, vflip: false)
         
         renderer.metalAssert(bgTexture != nil,

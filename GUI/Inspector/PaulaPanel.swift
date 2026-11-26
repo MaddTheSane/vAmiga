@@ -10,11 +10,11 @@
 @MainActor
 extension Inspector {
 
-    static let image0 = NSImage(named: "state0Template")!
-    static let image1 = NSImage(named: "state1Template")!
-    static let image2 = NSImage(named: "state2Template")!
-    static let image3 = NSImage(named: "state3Template")!
-    static let image5 = NSImage(named: "state5Template")!
+    static let image0 = NSImage(resource: .state0Template)
+    static let image1 = NSImage(resource: .state1Template)
+    static let image2 = NSImage(resource: .state2Template)
+    static let image3 = NSImage(resource: .state3Template)
+    static let image5 = NSImage(resource: .state5Template)
 
     private func cachePaula() {
 

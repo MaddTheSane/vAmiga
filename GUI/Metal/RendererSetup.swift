@@ -332,7 +332,7 @@ extension Renderer {
             let alert = NSAlert()
             
             alert.alertStyle = .critical
-            alert.icon = NSImage(named: "metal")
+            alert.icon = NSImage(resource: .metal)
             alert.messageText = "Failed to initialize Metal Hardware"
             alert.informativeText = msg
             alert.addButton(withTitle: "OK")

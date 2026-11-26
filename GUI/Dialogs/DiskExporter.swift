@@ -200,7 +200,7 @@ class DiskExporter: DialogController {
         }
         
         if icon.image == nil {
-            icon.image = NSImage(named: "biohazard")
+            icon.image = NSImage(resource: .biohazard)
         }
     }
     
@@ -356,31 +356,31 @@ class DiskExporter: DialogController {
             case Format.adf:
                 
                 loginfo(.media, "Exporting ADF")
-                try adf!.writeToFile(url: url)
+                try adf!.writeToFile(url)
                 // try parent.mydocument.export(fileProxy: adf!, to: url)
 
             case Format.ext:
                 
                 loginfo(.media, "Exporting Extended ADF")
-                try ext!.writeToFile(url: url)
+                try ext!.writeToFile(url)
                 // try parent.mydocument.export(fileProxy: ext!, to: url)
 
             case Format.img:
                 
                 loginfo(.media, "Exporting IMG")
-                try img!.writeToFile(url: url)
+                try img!.writeToFile(url)
                 // try parent.mydocument.export(fileProxy: img!, to: url)
 
             case Format.ima:
                 
                 loginfo(.media, "Exporting IMA")
-                try img!.writeToFile(url: url)
+                try img!.writeToFile(url)
                 // try parent.mydocument.export(fileProxy: img!, to: url)
 
             case Format.vol:
                 
                 loginfo(.media, "Exporting file system")
-                try vol!.export(url: url)
+                try vol!.export(to: url)
                 
             default:
                 fatalError()
@@ -407,12 +407,12 @@ class DiskExporter: DialogController {
                 if let nr = partition {
 
                     loginfo(.media, "Exporting partiton \(nr) to \(url)")
-                    try hdf?.writePartitionToFile(url: url, partition: nr)
+                    try hdf?.writePartition(to: url, partition: nr)
 
                 } else {
 
                     loginfo(.media, "Exporting entire hard disk to \(url)")
-                    try hdf?.writeToFile(url: url)
+                    try hdf?.writeToFile(url)
                 }
                 
             case Format.hdz:
@@ -420,18 +420,18 @@ class DiskExporter: DialogController {
                 if let nr = partition {
 
                     loginfo(.media, "Exporting partiton \(nr) to \(url)")
-                    try hdf?.writePartitionToFile(url: url, partition: nr)
+                    try hdf?.writePartition(to: url, partition: nr)
 
                 } else {
 
                     loginfo(.media, "Exporting entire hard disk to \(url)")
-                    try hdz?.writeToFile(url: url)
+                    try hdz?.writeToFile(url)
                 }
                 
             case Format.vol:
 
                 loginfo(.media, "Exporting file system")
-                try vol!.export(url: url)
+                try vol!.export(to: url)
                 
             default:
                 fatalError()

@@ -73,16 +73,16 @@ class RomSettingsViewController: SettingsViewController {
         let hasPatchedExt   = (extTraits.flags & retro.vault.RomFlags.Patched) != 0
         let hasRelocatedExt = (extTraits.flags & retro.vault.RomFlags.Relocated) != 0
 
-        let romMissing      = NSImage(named: "rom_missing")
-        let romOrig         = NSImage(named: "rom_original")
-        let romHyperion     = NSImage(named: "rom_hyp")
-        let romEmutos       = NSImage(named: "rom_emutos")
-        let romAros         = NSImage(named: "rom_aros")
-        let romDemo         = NSImage(named: "rom_demo")
-        let romDiag         = NSImage(named: "rom_diag")
-        let romUnknown      = NSImage(named: "rom_unknown")
-        let patched         = NSImage(named: "patched")
-        let relocated       = NSImage(named: "relocated")
+        let romMissing      = NSImage(resource: .romMissing)
+        let romOrig         = NSImage(resource: .romOriginal)
+        let romHyperion     = NSImage(resource: .romHyp)
+        let romEmutos       = NSImage(resource: .romEmutos)
+        let romAros         = NSImage(resource: .romAros)
+        let romDemo         = NSImage(resource: .romDemo)
+        let romDiag         = NSImage(resource: .romDiag)
+        let romUnknown      = NSImage(resource: .romUnknown)
+        let patched         = NSImage(resource: .patched)
+        let relocated       = NSImage(resource: .relocated)
 
         // Lock controls if emulator is powered on
         romDropView.isEnabled = poweredOff
@@ -142,14 +142,14 @@ class RomSettingsViewController: SettingsViewController {
 
         // Explanation
         if hasRelocatedRom {
-            romExpImage.image = NSImage(named: "NSCaution")
+            romExpImage.image = NSImage(named: NSImage.cautionName)
             romExpImage.isHidden = false
             romExpInfo1.stringValue = "The selected Kickstart Rom is a relocation image."
             romExpInfo1.isHidden = false
             romExpInfo2.stringValue = "It won't work in the Rom slot."
             romExpInfo2.isHidden = false
         } else {
-            romExpImage.image = NSImage(named: "NSInfo")
+            romExpImage.image = NSImage(named: NSImage.infoName)
             romExpImage.isHidden = !poweredOff
             romExpInfo1.stringValue = "To add a Rom, drag a Rom image file onto one of the chip icons."
             romExpInfo1.isHidden = !poweredOff
@@ -273,13 +273,13 @@ class RomSettingsViewController: SettingsViewController {
     func install(rom: String) {
 
         let data = NSDataAsset(name: rom)!.data
-        try? emu?.mem.loadRom(buffer: data)
+        try? emu?.mem.loadRom(from: data)
     }
 
     func install(ext: String) {
 
         let data = NSDataAsset(name: ext)!.data
-        try? emu?.mem.loadExt(buffer: data)
+        try? emu?.mem.loadExt(from: data)
     }
 
     override func preset(tag: Int) {
@@ -304,7 +304,7 @@ class RomSettingsViewController: SettingsViewController {
 
         default:
             if let url = UserDefaults.romUrl(crc32: crc32) {
-                try? emu?.mem.loadRom(url)
+                try? emu?.mem.loadRom(from: url)
             }
         }
 

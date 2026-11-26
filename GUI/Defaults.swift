@@ -669,14 +669,14 @@ extension Configuration {
             // if url == nil { throw AppError(.FILE_CANT_WRITE) }
             if url == nil { throw AppError("Failed to save Kickstart ROM to app support folder") }
             try? fm.removeItem(at: url!)
-            if emu.mem.info.hasRom { try emu.mem.saveRom(url!) }
+            if emu.mem.info.hasRom { try emu.mem.saveRom(to: url!) }
             
             // Kickstart extension
             url = UserDefaults.extUrl
             // if url == nil { throw AppError(.FILE_CANT_WRITE) }
             if url == nil { throw AppError("Failed to save Extension ROM to app support folder") }
             try? fm.removeItem(at: url!)
-            if emu.mem.info.hasExt { try emu.mem.saveExt(url!) }
+            if emu.mem.info.hasExt { try emu.mem.saveExt(to: url!) }
             
         } catch {
             

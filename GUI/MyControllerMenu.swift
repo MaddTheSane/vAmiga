@@ -314,7 +314,7 @@ extension MyController: NSMenuItemValidation {
             if result == .OK, let url = self.myOpenPanel.url {
                 
                 do {
-                    try self.emu?.amiga.loadSnapshot(url: url)
+                    try self.emu?.amiga.loadSnapshot(from: url)
                 } catch {
                     self.showAlert(.cantOpen(url: url), error: error, async: true)
                 }
@@ -335,7 +335,7 @@ extension MyController: NSMenuItemValidation {
             if result == .OK, let url = self.mySavePanel.url {
                 
                 do {
-                    try self.emu?.amiga.saveSnapshot(url: url, compressor: self.pref.snapshotCompressor)
+                    try self.emu?.amiga.saveSnapshot(to: url, compressor: self.pref.snapshotCompressor)
                 } catch {
                     self.showAlert(.cantExport(url: url), error: error, async: true)
                 }

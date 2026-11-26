@@ -97,12 +97,12 @@ class ControlsSettingsViewController: SettingsViewController {
         if button.tag == recordedKey {
 
             button.title = ""
-            button.image = NSImage(named: "recordKeyRed")
+            button.image = NSImage(resource: .recordKeyRed)
             button.imageScaling = .scaleAxesIndependently
 
         } else {
 
-            button.image = NSImage(named: "recordKey")
+            button.image = NSImage(resource: .recordKey)
             button.imageScaling = .scaleAxesIndependently
         }
         button.title = keyCode

@@ -117,8 +117,8 @@ enum Failure {
         
         switch self {
             
-        case .cantRun: return NSImage(named: "pref_transparent")!
-        case .noMetalSupport: return NSImage(named: "metal")!
+        case .cantRun: return NSImage(resource: .prefTransparent)
+        case .noMetalSupport: return NSImage(resource: .metal)
 
         default: return nil
         }
@@ -316,7 +316,7 @@ extension MyDocument {
         
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.icon = NSImage(named: "biohazard")
+        alert.icon = NSImage(resource: .biohazard)
         alert.messageText = "The emulator failed to launch."
         alert.informativeText = "An unexpected exception interrupted the startup process. " +
         "Please report the following error on GitHub:\n\n\(reason)"
@@ -392,7 +392,7 @@ extension MyDocument {
             let alert = NSAlert()
             
             alert.alertStyle = .informational
-            alert.icon = NSImage(named: "powerSwitch")
+            alert.icon = NSImage(resource: .powerSwitch)
             // alert.icon = Symbol.get(.power)
             alert.messageText = "The emulator must be powered off to perform this operation."
             alert.informativeText = "Your changes will be lost if you proceed."

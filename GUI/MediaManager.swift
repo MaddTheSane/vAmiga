@@ -220,19 +220,19 @@ class MediaManager {
     func loadWorkspace(url: URL, options: [Option] = []) throws {
         
         loginfo(.media, "url = \(url)")
-        try emu?.amiga.loadWorkspace(url: url)
+        try emu?.amiga.loadWorkspace(from: url)
     }
     
     func loadSnapshot(url: URL, options: [Option] = []) throws {
         
         loginfo(.media, "url = \(url)")
-        try emu?.amiga.loadSnapshot(url: url)
+        try emu?.amiga.loadSnapshot(from: url)
     }
 
     func runScript(url: URL, options: [Option] = []) throws {
         
         loginfo(.media, "url = \(url)")
-        try emu?.retroShell.executeScript(url: url)
+        try emu?.retroShell.executeScript(at: url)
     }
     
     //
@@ -298,7 +298,7 @@ class MediaManager {
         
         if force || proceedWithUnsavedHardDisk(drive: hdn) {
             
-            try hdn.importFiles(url: url)
+            try hdn.importFiles(from: url)
         }
     }
     
@@ -397,12 +397,12 @@ extension MediaManager {
     func install(rom: String) {
         
         let data = NSDataAsset(name: rom)!.data
-        try? emu?.mem.loadRom(buffer: data)
+        try? emu?.mem.loadRom(from: data)
     }
     
     func install(ext: String) {
         
         let data = NSDataAsset(name: ext)!.data
-        try? emu?.mem.loadExt(buffer: data)
+        try? emu?.mem.loadExt(from: data)
     }
 }

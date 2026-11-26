@@ -19,28 +19,28 @@ extension AmigaProxy {
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func loadSnapshot(url: URL) throws {
+    func loadSnapshot(from url: URL) throws {
 
         let exception = ExceptionWrapper()
         loadSnapshot(from: url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func saveSnapshot(url: URL, compressor: Compressor) throws {
+    func saveSnapshot(to url: URL, compressor: Compressor) throws {
 
         let exception = ExceptionWrapper()
         saveSnapshot(to: url, compressor: compressor, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func loadWorkspace(url: URL) throws {
+    func loadWorkspace(from url: URL) throws {
         
         let exception = ExceptionWrapper()
         loadWorkspace(url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func saveWorkspace(url: URL) throws {
+    func saveWorkspace(to url: URL) throws {
         
         let exception = ExceptionWrapper()
         saveWorkspace(url, exception: exception)
@@ -146,49 +146,49 @@ extension EmulatorProxy {
 extension MemProxy {
 
 
-    func loadRom(buffer: Data) throws {
+    func loadRom(from data: Data) throws {
 
         let exception = ExceptionWrapper()
-        loadRom(fromBuffer: buffer, exception: exception)
+        loadRom(fromBuffer: data, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
     
-    func loadRom(_ url: URL) throws {
+    func loadRom(from url: URL) throws {
 
         let exception = ExceptionWrapper()
         loadRom(fromFile: url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func loadExt(buffer: Data) throws {
+    func loadExt(from data: Data) throws {
 
         let exception = ExceptionWrapper()
-        loadExt(fromBuffer: buffer, exception: exception)
+        loadExt(fromBuffer: data, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
     
-    func loadExt(_ url: URL) throws {
+    func loadExt(from url: URL) throws {
 
         let exception = ExceptionWrapper()
         loadExt(fromFile: url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func saveRom(_ url: URL) throws {
+    func saveRom(to url: URL) throws {
 
         let exception = ExceptionWrapper()
         saveRom(url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func saveWom(_ url: URL) throws {
+    func saveWom(to url: URL) throws {
 
         let exception = ExceptionWrapper()
         saveWom(url, exception: exception)
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func saveExt(_ url: URL) throws {
+    func saveExt(to url: URL) throws {
 
         let exception = ExceptionWrapper()
         saveExt(url, exception: exception)
@@ -232,7 +232,7 @@ extension FloppyDriveProxy {
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func writeToFile(url: URL) throws {
+    func writeToFile(_ url: URL) throws {
 
         let exception = ExceptionWrapper()
         write(toFile: url, exception: exception)
@@ -256,7 +256,7 @@ extension HardDriveProxy {
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func importFiles(url: URL) throws {
+    func importFiles(from url: URL) throws {
 
         let exception = ExceptionWrapper()
         importFiles(url, exception: exception)
@@ -291,7 +291,7 @@ extension HardDriveProxy {
         if exception.fault != 0 { throw AppError(exception) }
     }
 
-    func writeToFile(url: URL) throws {
+    func writeToFile(_ url: URL) throws {
 
         let exception = ExceptionWrapper()
         write(toFile: url, exception: exception)
@@ -302,7 +302,7 @@ extension HardDriveProxy {
 @MainActor
 extension RetroShellProxy {
   
-    func executeScript(url: URL) throws {
+    func executeScript(at url: URL) throws {
         
         let exception = ExceptionWrapper()
         executeScript(url, exception: exception)
@@ -313,7 +313,7 @@ extension RetroShellProxy {
 extension AnyFileProxy {
     
     @discardableResult
-    func writeToFile(url: URL) throws -> Int {
+    func writeToFile(_ url: URL) throws -> Int {
         
         let exception = ExceptionWrapper()
         let result = write(toFile: url, exception: exception)
@@ -326,7 +326,7 @@ extension AnyFileProxy {
 extension DiskImageProxy {
 
     @discardableResult
-    func writeToFile(url: URL) throws -> Int {
+    func writeToFile(_ url: URL) throws -> Int {
 
         let exception = ExceptionWrapper()
         let result = write(toFile: url, exception: exception)
@@ -425,7 +425,7 @@ extension HardDiskImageProxy {
     */
 
     @discardableResult
-    func writePartitionToFile(url: URL, partition nr: Int) throws -> Int {
+    func writePartition(to url: URL, partition nr: Int) throws -> Int {
 
         let exception = ExceptionWrapper()
         let result = write(toFile: url, partition: nr, exception: exception)
@@ -455,7 +455,7 @@ extension FileSystemProxy {
         return result!
     }
 
-    func export(url: URL, recursive: Bool = true, contents: Bool = true) throws {
+    func export(to url: URL, recursive: Bool = true, contents: Bool = true) throws {
 
         let exception = ExceptionWrapper()
         export(url.path, recursive: recursive, contents: contents, exception: exception)
@@ -555,12 +555,12 @@ extension FloppyDriveProxy {
 
         if info.motor {
             if info.writing {
-                return NSImage(named: "ledRed")
+                return NSImage(resource: .ledRed)
             } else {
-                return NSImage(named: "ledGreen")
+                return NSImage(resource: .ledGreen)
             }
         } else {
-            return NSImage(named: "ledGrey")
+            return NSImage(resource: .ledGrey)
         }
     }
 }
@@ -609,9 +609,9 @@ extension HardDriveProxy {
 
         switch info.state {
             
-        case .IDLE: return NSImage(named: "ledGrey")
-        case .READING: return NSImage(named: "ledGreen")
-        case .WRITING: return NSImage(named: "ledRed")
+        case .IDLE: return NSImage(resource: .ledGrey)
+        case .READING: return NSImage(resource: .ledGreen)
+        case .WRITING: return NSImage(resource: .ledRed)
             
         default: fatalError()
         }

@@ -43,16 +43,16 @@ class DropZone: Layer {
     var isDirectory: Bool = false
 
     // Image pool
-    var dfDisabled: NSImage { return NSImage(named: "dropDisabled")! }
-    var dfEmpty: NSImage { return NSImage(named: "dropEmpty")! }
-    var df35Hover: NSImage { return NSImage(named: "drop35")! }
-    var df35Present: NSImage { return NSImage(named: "drop35Gray")! }
-    var df525Hover: NSImage { return NSImage(named: "drop525")! }
-    var df525Present: NSImage { return NSImage(named: "drop525Gray")! }
-    var hdDisabled: NSImage { return NSImage(named: "dropDisabled")! }
-    var hdEmpty: NSImage { return NSImage(named: "dropEmpty")! }
-    var hdHover: NSImage { return NSImage(named: "dropHdr")! }
-    var hdPresent: NSImage { return NSImage(named: "dropHdrGray")! }
+    var dfDisabled: NSImage { return NSImage(resource: .dropDisabled) }
+    var dfEmpty: NSImage { return NSImage(resource: .dropEmpty) }
+    var df35Hover: NSImage { return NSImage(resource: .drop35) }
+    var df35Present: NSImage { return NSImage(resource: .drop35Gray) }
+    var df525Hover: NSImage { return NSImage(resource: .drop525) }
+    var df525Present: NSImage { return NSImage(resource: .drop525Gray) }
+    var hdDisabled: NSImage { return NSImage(resource: .dropDisabled) }
+    var hdEmpty: NSImage { return NSImage(resource: .dropEmpty) }
+    var hdHover: NSImage { return NSImage(resource: .dropHdr) }
+    var hdPresent: NSImage { return NSImage(resource: .dropHdrGray) }
 
     //
     // Initializing

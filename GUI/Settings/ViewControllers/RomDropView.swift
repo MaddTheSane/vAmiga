@@ -44,7 +44,7 @@ class DropView: NSImageView {
         if let url = sender.url {
             if acceptDragSource(url: url) {
                 oldImage = image
-                image = NSImage(named: "rom_medium")
+                image = NSImage(resource: .romMedium)
                 return .copy
             }
         }
@@ -86,7 +86,7 @@ class RomDropView: DropView {
 
         do {
             
-            try emu.mem.loadRom(url)
+            try emu.mem.loadRom(from: url)
 
             // Check if we should keep this Rom
             let hash = Int(emu.mem.romTraits.crc)
@@ -97,7 +97,7 @@ class RomDropView: DropView {
 
                     if let url = UserDefaults.romUrl(fingerprint: hash) {
                         loginfo(1, "Saving \(url)")
-                        try? emu.mem.saveRom(url)
+                        try? emu.mem.saveRom(to: url)
                         parent.refreshRomSelector()
                     }
                 }
@@ -130,7 +130,7 @@ class ExtRomDropView: DropView {
 
         do {
             
-            try emu.mem.loadExt(url)
+            try emu.mem.loadExt(from: url)
             return true
 
         } catch {

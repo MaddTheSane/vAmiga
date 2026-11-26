@@ -261,7 +261,7 @@ class HardDiskCreator: DialogController {
         do {
             try drive?.attach(c: cylinders, h: heads, s: sectors, b: bsize)
             try drive?.format(fs: fs, name: name)
-            if let url = importURL { try drive?.importFiles(url: url) }
+            if let url = importURL { try drive?.importFiles(from: url) }
 
             hide()
             
@@ -297,7 +297,7 @@ class HdDropView: NSImageView {
 
         if let url = sender.url, url.hasDirectoryPath {
             
-            parent.diskIcon.image = NSImage(named: "NSFolder")
+            parent.diskIcon.image = NSImage(named: NSImage.folderName)
             return .copy
         }
         

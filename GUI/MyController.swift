@@ -456,13 +456,13 @@ extension MyController {
             statusBarIsDirty = true
             
         case .POWER_LED_ON:
-            powerLED.image = NSImage(named: "ledRed")
+            powerLED.image = NSImage(resource: .ledRed)
             
         case .POWER_LED_DIM:
-            powerLED.image = NSImage(named: "ledBlack")
+            powerLED.image = NSImage(resource: .ledBlack)
             
         case .POWER_LED_OFF:
-            powerLED.image = NSImage(named: "ledGrey")
+            powerLED.image = NSImage(resource: .ledGrey)
             
         case .XRAY:
             msg.value != 0 ? renderer.zoomTextureOut() : renderer.zoomTextureIn()

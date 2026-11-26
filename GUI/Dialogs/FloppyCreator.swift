@@ -62,7 +62,7 @@ class FloppyCreator: DialogController {
             cylinderField.integerValue = 80
             headField.integerValue = 2
             sectorField.integerValue = 11
-            defaultImage = NSImage(named: "dd_adf")
+            defaultImage = NSImage(resource: .ddAdf)
             
         case .HD_35:
             
@@ -70,7 +70,7 @@ class FloppyCreator: DialogController {
             cylinderField.integerValue = 80
             headField.integerValue = 2
             sectorField.integerValue = 22
-            defaultImage = NSImage(named: "hd_adf")
+            defaultImage = NSImage(resource: .hdAdf)
             
         case .DD_525:
             
@@ -78,7 +78,7 @@ class FloppyCreator: DialogController {
             cylinderField.integerValue = 80
             headField.integerValue = 2
             sectorField.integerValue = 11
-            defaultImage = NSImage(named: "dd_adf")
+            defaultImage = NSImage(resource: .ddAdf)
             
         default:
             fatalError()
@@ -96,7 +96,7 @@ class FloppyCreator: DialogController {
     
     var icon: NSImage? {
         
-        if importURL != nil { return NSImage(named: "NSFolder") }
+        if importURL != nil { return NSImage(named: NSImage.folderName) }
         return defaultImage
     }
     
@@ -214,7 +214,7 @@ class DfDropView: NSImageView {
 
         if let url = sender.url, url.hasDirectoryPath {
             
-            parent.diskIcon.image = NSImage(named: "NSFolder")
+            parent.diskIcon.image = NSImage(named: NSImage.folderName)
             return .copy
         }
         

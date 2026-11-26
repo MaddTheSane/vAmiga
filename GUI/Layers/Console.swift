@@ -182,7 +182,7 @@ class Console: Layer {
     func runScript(url: URL) throws {
 
         open()
-        try emu?.retroShell.executeScript(url: url)
+        try emu?.retroShell.executeScript(at: url)
         isDirty = true
     }
 }

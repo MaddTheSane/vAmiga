@@ -132,7 +132,7 @@ class ComputeKernel: NSObject {
             warn("Cannot create compute kernel '\(name)'.")
             let alert = NSAlert(error: error)
             alert.alertStyle = .informational
-            alert.icon = NSImage(named: "metal")
+            alert.icon = NSImage(resource: .metal)
             alert.messageText = "Failed to create compute kernel."
             alert.informativeText = "Kernel '\(name)' will be ignored when selected."
             alert.addButton(withTitle: "OK")

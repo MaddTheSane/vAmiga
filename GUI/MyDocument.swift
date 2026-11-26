@@ -213,7 +213,7 @@ class MyDocument: NSDocument {
     func processWorkspaceFile(url: URL, force: Bool = false) throws {
 
         // Load workspace
-        try emu?.amiga.loadWorkspace(url: url)
+        try emu?.amiga.loadWorkspace(from: url)
         
         // Update the document's title and save status
         self.fileURL = url
@@ -241,7 +241,7 @@ class MyDocument: NSDocument {
     
     func processSnapshotFile(url: URL) throws {
 
-        try emu?.amiga.loadSnapshot(url: url)
+        try emu?.amiga.loadSnapshot(from: url)
     }
 
     @discardableResult
@@ -282,7 +282,7 @@ class MyDocument: NSDocument {
             return
         }
 
-        try dfn.writeToFile(url: url)
+        try dfn.writeToFile(url)
         dfn.setFlag(.MODIFIED, value: false)
         mm.noteNewRecentlyExportedDiskURL(url, df: nr)
 
@@ -300,7 +300,7 @@ class MyDocument: NSDocument {
             return
         }
 
-        try hdn.writeToFile(url: url)
+        try hdn.writeToFile(url)
         hdn.setFlag(.MODIFIED, value: false)
 
         loginfo(.media, "Hard Drive exported successfully")

@@ -240,13 +240,13 @@ extension NSImage {
 
         let width  = size.width
         let height = size.height
-        let glossy = NSImage(named: "glossy")
+        let glossy = NSImage(resource: .glossy)
         let rect   = NSRect(x: 0, y: 0, width: width, height: height)
 
         lockFocus()
         let sourceOver = NSCompositingOperation.sourceOver
         draw(in: rect, from: NSRect.zero, operation: sourceOver, fraction: 1.0)
-        glossy!.draw(in: rect, from: NSRect.zero, operation: sourceOver, fraction: 1.0)
+        glossy.draw(in: rect, from: NSRect.zero, operation: sourceOver, fraction: 1.0)
         unlockFocus()
     }
 
